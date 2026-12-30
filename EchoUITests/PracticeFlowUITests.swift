@@ -1,0 +1,73 @@
+import XCTest
+
+/// Drives echo's one-button flow end to end on the simulator:
+/// tap with nothing recorded → hold to record → tap to play → playback finishes.
+final class PracticeFlowUITests: XCTestCase {
+    private var app: XCUIApplication!
+    private var springboard: XCUIApplication!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        app.launch()
+    }
+
+    func testHoldRecordsThenTapPlaysBack() throws {
+        let button = app.buttons.firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "the push-to-talk button is the app's only control")
+
+        // Idle copy from the design.
+        XCTAssertTrue(app.staticTexts["待录"].exists)
+        XCTAssertTrue(app.staticTexts["按住下方按钮开始说，录完轻点播放。"].exists)
+        XCTAssertEqual(button.label, "按住说话录音，松开完成，录好后轻点播放")
+
+        // A tap with nothing recorded explains itself instead of doing nothing.
+        button.tap()
+        XCTAssertTrue(app.staticTexts["还没有录音。按住按钮说一句，松开后再轻点播放。"].waitForExistence(timeout: 2))
+
+        // Hold to record. The first attempt may be interrupted by the microphone permission
+        // alert, which cancels the touch; grant it and hold again.
+        for _ in 0..<3 where !app.staticTexts["已录好"].exists {
+            button.press(forDuration: 3)
+            grantMicrophonePermissionIfNeeded()
+        }
+        XCTAssertTrue(app.staticTexts["已录好"].waitForExistence(timeout: 5), "releasing the hold should save the clip")
+        XCTAssertEqual(button.label, "按住重新录音，轻点播放已有录音")
+        XCTAssertTrue(app.staticTexts["播放进度"].exists, "the playback panel appears once a clip exists")
+        snapshot("ready")
+
+        // Tap → playing. On the simulator the first clip can be well under a second, so
+        // accept the "playing" label or the end-of-playback notice as proof of playback.
+        button.tap()
+        let ended = app.staticTexts["播放结束。轻点再听一遍，或按住重录。"]
+        if app.staticTexts["正在播放"].waitForExistence(timeout: 1) {
+            snapshot("playing")
+        }
+        XCTAssertTrue(ended.waitForExistence(timeout: 15), "playback should run to the end")
+        XCTAssertTrue(app.staticTexts["已录好"].exists)
+
+        // Holding again replaces the clip and returns to ready.
+        button.press(forDuration: 1.5)
+        XCTAssertTrue(app.staticTexts["已录好"].waitForExistence(timeout: 5))
+    }
+
+    // MARK: Helpers
+
+    private func grantMicrophonePermissionIfNeeded() {
+        let alert = springboard.alerts.firstMatch
+        guard alert.waitForExistence(timeout: 1) else { return }
+        for title in ["允许", "Allow", "OK", "好"] where alert.buttons[title].exists {
+            alert.buttons[title].firstMatch.tap()
+            return
+        }
+        alert.buttons.firstMatch.tap()
+    }
+
+    private func snapshot(_ name: String) {
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = name
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+}

@@ -1,0 +1,774 @@
+import UIKit
+import AVFoundation
+import QuartzCore
+
+/// echo's single screen: hold to record, release to finish, tap to play back.
+///
+/// The interaction is a direct port of the prototype's JS (`startHold`, `endHold`,
+/// `beginRecording`, `finishRecording`, `finalizeRecording`, `handleTap`), plus the
+/// system events iOS adds on top: audio interruptions, route changes and backgrounding.
+@MainActor
+final class PracticeViewController: UIViewController {
+    // MARK: - Views
+
+    private let brandMark = BrandMarkView()
+    private let brandName = UILabel()
+    private let stageView = StageView()
+    private let hintLabel = UILabel()
+    private let halo = HaloView()
+    private let pushToTalkButton = PushToTalkButton()
+
+    // MARK: - Audio
+
+    private let recorder = EchoRecorder()
+    private let player = EchoPlayer()
+
+    // MARK: - State (mirrors the prototype's variables)
+
+    private var state: PracticeState = .idle
+    private var notice = ""
+    private var errorMessage = ""
+    private var errorStatus = ""
+
+    private var hasRecording = false
+    private var recordedURL: URL?
+    private var recordedDuration: TimeInterval = 0
+    private var recordingEnvelope: [CGFloat]?
+
+    private var holdActive = false
+    private var wasPlayingOnPress = false
+    private var attemptID = 0
+    private var recordingStartedAt: TimeInterval = 0
+    private var pendingDuration: TimeInterval = 0
+    private var pendingNotice = ""
+    private var tickTimer: Timer?
+    #if DEBUG
+    /// Hooks for `-echo-preview` (see the design-review extension at the bottom of this file).
+    var previewLevelProvider: (() -> Double)?
+    var previewPlaybackStartedAt: TimeInterval?
+    #endif
+
+    // MARK: - Lifecycle
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = Design.Palette.ink950
+        buildLayout()
+
+        player.onFinish = { [weak self] success in
+            self?.playbackFinished(successfully: success)
+        }
+        pushToTalkButton.onPressBegan = { [weak self] in self?.pressBegan() }
+        pushToTalkButton.onHold = { [weak self] in self?.holdDelayElapsed() }
+        pushToTalkButton.onRelease = { [weak self] in self?.pressReleased() }
+        pushToTalkButton.onCancelled = { [weak self] in self?.pressCancelled() }
+
+        observeSystemEvents()
+        setState(.idle)
+        #if DEBUG
+        applyPreviewIfRequested()
+        #endif
+    }
+
+    deinit {
+        tickTimer?.invalidate()
+    }
+
+    // MARK: - Layout
+
+    private func buildLayout() {
+        // `.app` — safe area plus the 12 / 20 / 10 padding of the design.
+        let app = UIView()
+        app.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(app)
+        // Phone-width column: edge-to-edge with the design's 20pt gutters on phones,
+        // capped at 560pt and centred on tablets (the design's responsive contract).
+        let safeArea = view.safeAreaLayoutGuide
+        let columnWidth = app.widthAnchor.constraint(equalTo: safeArea.widthAnchor, constant: -2 * Design.Metric.appPaddingHorizontal)
+        columnWidth.priority = .init(999)
+        let columnCap = app.widthAnchor.constraint(equalToConstant: 560)
+        columnCap.priority = .init(998)
+        NSLayoutConstraint.activate([
+            app.topAnchor.constraint(equalTo: safeArea.topAnchor, constant: Design.Metric.appPaddingTop),
+            app.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor, constant: -Design.Metric.appPaddingBottom),
+            app.leadingAnchor.constraint(greaterThanOrEqualTo: safeArea.leadingAnchor, constant: Design.Metric.appPaddingHorizontal),
+            app.trailingAnchor.constraint(lessThanOrEqualTo: safeArea.trailingAnchor, constant: -Design.Metric.appPaddingHorizontal),
+            app.centerXAnchor.constraint(equalTo: safeArea.centerXAnchor),
+            app.widthAnchor.constraint(lessThanOrEqualToConstant: 560),
+            columnWidth,
+            columnCap,
+        ])
+
+        // `.topbar`
+        brandName.style("echo", font: Typography.brand, color: Design.Palette.paperStrong, kernInEm: -0.02)
+        brandName.accessibilityLabel = "echo，英语发音练习"
+        let brand = UIStackView(arrangedSubviews: [brandMark, brandName])
+        brand.axis = .horizontal
+        brand.spacing = 8
+        brand.alignment = .center
+        brand.translatesAutoresizingMaskIntoConstraints = false
+
+        let topBar = UIView()
+        topBar.translatesAutoresizingMaskIntoConstraints = false
+        topBar.addSubview(brand)
+        NSLayoutConstraint.activate([
+            brandMark.widthAnchor.constraint(equalToConstant: Design.Metric.brandMarkSize),
+            brandMark.heightAnchor.constraint(equalToConstant: Design.Metric.brandMarkSize),
+            brand.leadingAnchor.constraint(equalTo: topBar.leadingAnchor),
+            brand.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
+            topBar.heightAnchor.constraint(equalToConstant: Design.Metric.topBarHeight),
+        ])
+
+        // `.stage-wrap` — stage + hint, pinned to the bottom of the flexible practice area.
+        hintLabel.numberOfLines = 0
+        hintLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        let stageWrap = UIStackView(arrangedSubviews: [stageView, hintLabel])
+        stageWrap.axis = .vertical
+        stageWrap.spacing = 8
+        stageWrap.translatesAutoresizingMaskIntoConstraints = false
+
+        let practice = UIView()
+        practice.translatesAutoresizingMaskIntoConstraints = false
+        practice.addSubview(stageWrap)
+
+        // `.deck` — the button's orbit and the gesture legend.
+        let orbit = UIView()
+        orbit.translatesAutoresizingMaskIntoConstraints = false
+        orbit.isAccessibilityElement = false
+        halo.translatesAutoresizingMaskIntoConstraints = false
+        pushToTalkButton.translatesAutoresizingMaskIntoConstraints = false
+        orbit.addSubview(halo)
+        orbit.addSubview(pushToTalkButton)
+
+        let legend = makeLegend()
+        legend.translatesAutoresizingMaskIntoConstraints = false
+
+        let deck = UIView()
+        deck.translatesAutoresizingMaskIntoConstraints = false
+        deck.addSubview(orbit)
+        deck.addSubview(legend)
+
+        [topBar, practice, deck].forEach(app.addSubview)
+
+        let orbitWidth = Design.Metric.orbitWidth
+        let orbitHeight = Design.Metric.orbitHeight
+        let haloDiameter = Design.Metric.haloDiameter
+        let buttonDiameter = Design.Metric.buttonDiameter
+        NSLayoutConstraint.activate([
+            // Vertical skeleton: topbar / practice (flexible) / deck, all spanning the app width.
+            topBar.topAnchor.constraint(equalTo: app.topAnchor),
+            topBar.leadingAnchor.constraint(equalTo: app.leadingAnchor),
+            topBar.trailingAnchor.constraint(equalTo: app.trailingAnchor),
+            practice.topAnchor.constraint(equalTo: topBar.bottomAnchor),
+            practice.leadingAnchor.constraint(equalTo: app.leadingAnchor),
+            practice.trailingAnchor.constraint(equalTo: app.trailingAnchor),
+            practice.bottomAnchor.constraint(equalTo: deck.topAnchor, constant: -12),
+            deck.leadingAnchor.constraint(equalTo: app.leadingAnchor),
+            deck.trailingAnchor.constraint(equalTo: app.trailingAnchor),
+            deck.bottomAnchor.constraint(equalTo: app.bottomAnchor),
+
+            // Stage wrap sits at the bottom of the practice area, never above its top edge.
+            stageWrap.leadingAnchor.constraint(equalTo: practice.leadingAnchor),
+            stageWrap.trailingAnchor.constraint(equalTo: practice.trailingAnchor),
+            stageWrap.bottomAnchor.constraint(equalTo: practice.bottomAnchor),
+            stageWrap.topAnchor.constraint(greaterThanOrEqualTo: practice.topAnchor, constant: Design.Metric.stageWrapTopPadding).withPriority(.defaultHigh - 1),
+            hintLabel.heightAnchor.constraint(greaterThanOrEqualToConstant: Design.Metric.hintMinHeight),
+
+            // Deck.
+            orbit.topAnchor.constraint(equalTo: deck.topAnchor),
+            orbit.centerXAnchor.constraint(equalTo: deck.centerXAnchor),
+            orbit.widthAnchor.constraint(equalToConstant: orbitWidth),
+            orbit.heightAnchor.constraint(equalToConstant: orbitHeight),
+            legend.topAnchor.constraint(equalTo: orbit.bottomAnchor, constant: 8),
+            legend.centerXAnchor.constraint(equalTo: deck.centerXAnchor),
+            legend.bottomAnchor.constraint(equalTo: deck.bottomAnchor),
+            legend.leadingAnchor.constraint(greaterThanOrEqualTo: deck.leadingAnchor),
+
+            // Halo and button share the orbit's centre.
+            halo.centerXAnchor.constraint(equalTo: orbit.centerXAnchor),
+            halo.centerYAnchor.constraint(equalTo: orbit.centerYAnchor),
+            halo.widthAnchor.constraint(equalToConstant: haloDiameter),
+            halo.heightAnchor.constraint(equalToConstant: haloDiameter),
+            pushToTalkButton.centerXAnchor.constraint(equalTo: orbit.centerXAnchor),
+            pushToTalkButton.centerYAnchor.constraint(equalTo: orbit.centerYAnchor),
+            pushToTalkButton.widthAnchor.constraint(equalToConstant: buttonDiameter),
+            pushToTalkButton.heightAnchor.constraint(equalToConstant: buttonDiameter),
+        ])
+    }
+
+    /// "按住录音 · 松开发音 · 轻点播放"
+    private func makeLegend() -> UIView {
+        let legend = UIStackView()
+        legend.axis = .horizontal
+        legend.spacing = 8
+        legend.alignment = .center
+        legend.isAccessibilityElement = true
+        legend.accessibilityLabel = "按住录音，松开发音，轻点播放"
+
+        for (index, text) in ["按住录音", "松开发音", "轻点播放"].enumerated() {
+            if index > 0 {
+                let dot = UIView()
+                dot.backgroundColor = Design.Palette.paperMuted.withAlphaComponent(0.55)
+                dot.layer.cornerRadius = 1.5
+                dot.translatesAutoresizingMaskIntoConstraints = false
+                legend.addArrangedSubview(dot)
+                NSLayoutConstraint.activate([
+                    dot.widthAnchor.constraint(equalToConstant: 3),
+                    dot.heightAnchor.constraint(equalToConstant: 3),
+                ])
+            }
+            let label = UILabel()
+            label.style(text, font: Typography.legend, color: Design.Palette.paperMuted)
+            legend.addArrangedSubview(label)
+        }
+        return legend
+    }
+
+    // MARK: - Rendering
+
+    private func setState(_ next: PracticeState) {
+        state = next
+        render()
+    }
+
+    private func render() {
+        let statusText = state == .error ? errorStatus : state.statusText
+        stageView.configure(StageView.Model(
+            state: state,
+            statusText: statusText,
+            timerText: currentTimerText,
+            showsTimer: !state.hidesTimer,
+            showsPlayback: state.showsPlaybackPanel
+        ))
+        hintLabel.style(currentHint, font: Typography.hint, color: state.hintColor)
+        pushToTalkButton.configure(for: state)
+        halo.update(for: state)
+
+        // The wave is live-driven while recording, frozen while saving, and the
+        // envelope + playhead while playing; every other state shows the rest shape.
+        switch state {
+        case .recording, .stopping, .playing:
+            break
+        case .idle, .arming, .starting, .ready, .error:
+            restoreWave()
+        }
+
+        if UIAccessibility.isVoiceOverRunning {
+            UIAccessibility.post(notification: .announcement, argument: "\(statusText)。\(currentHint)")
+        }
+    }
+
+    private var currentHint: String {
+        if state == .error {
+            return errorMessage.isEmpty ? "录音没有成功，请按住按钮再试一次。" : errorMessage
+        }
+        if state == .idle { return notice.isEmpty ? PracticeState.idleHint : notice }
+        if state == .ready { return notice.isEmpty ? PracticeState.readyHint : notice }
+        return state.hint ?? ""
+    }
+
+    private var currentTimerText: String {
+        switch state {
+        case .recording:
+            return DurationFormat.string(from: min(Design.Metric.maxRecordDuration, CACurrentMediaTime() - recordingStartedAt))
+        case .stopping:
+            return DurationFormat.string(from: pendingDuration)
+        case .ready, .playing:
+            return DurationFormat.string(from: recordedDuration)
+        case .error:
+            return hasRecording ? DurationFormat.string(from: recordedDuration) : "00:00.000"
+        case .idle, .arming, .starting:
+            return "00:00.000"
+        }
+    }
+
+    private func restoreWave() {
+        stageView.waveform.setPlayhead(nil)
+        if let envelope = recordingEnvelope, hasRecording {
+            stageView.waveform.setEnvelope(envelope, animated: true)
+        } else {
+            stageView.waveform.showStaticProfile(ready: false, animated: true)
+        }
+    }
+
+    // MARK: - Press handling (JS `startHold` / `endHold`)
+
+    private func pressBegan() {
+        guard !holdActive, state != .stopping else { return }
+        wasPlayingOnPress = state == .playing
+        if wasPlayingOnPress { stopPlayback() }
+        holdActive = true
+        notice = ""
+        errorMessage = ""
+        errorStatus = ""
+        setState(.arming)
+    }
+
+    /// The button has been held for the hold delay: open the microphone.
+    private func holdDelayElapsed() {
+        guard holdActive, state == .arming else { return }
+        Task { await beginRecording() }
+    }
+
+    private func pressReleased() {
+        guard holdActive else { return }
+        holdActive = false
+        switch state {
+        case .arming:
+            // Released before the hold delay: this was a tap.
+            handleTap()
+        case .starting:
+            abandonPendingStart(message: "准备好麦克风后，再按住按钮录一次。")
+        case .recording:
+            finishRecording(autoStopped: false, notice: "")
+        case .idle, .stopping, .ready, .playing, .error:
+            wasPlayingOnPress = false
+        }
+    }
+
+    private func pressCancelled() {
+        guard holdActive else { return }
+        holdActive = false
+        switch state {
+        case .arming:
+            settleAfterAbort(message: "已取消。")
+        case .starting:
+            abandonPendingStart(message: "已取消。麦克风准备好后，再按住按钮录一次。")
+        case .recording:
+            cancelActiveRecording()
+        case .idle, .stopping, .ready, .playing, .error:
+            wasPlayingOnPress = false
+        }
+    }
+
+    private func settleAfterAbort(message: String) {
+        wasPlayingOnPress = false
+        notice = message
+        setState(hasRecording ? .ready : .idle)
+    }
+
+    private func abandonPendingStart(message: String) {
+        attemptID += 1
+        wasPlayingOnPress = false
+        notice = message
+        setState(hasRecording ? .ready : .idle)
+    }
+
+    // MARK: - Tap (JS `handleTap`)
+
+    private func handleTap() {
+        if wasPlayingOnPress {
+            wasPlayingOnPress = false
+            stopPlayback()
+            notice = ""
+            setState(hasRecording ? .ready : .idle)
+            return
+        }
+        if hasRecording {
+            playRecording()
+            return
+        }
+        notice = "还没有录音。按住按钮说一句，松开后再轻点播放。"
+        setState(.idle)
+    }
+
+    // MARK: - Recording (JS `beginRecording` … `finalizeRecording`)
+
+    private func beginRecording() async {
+        guard holdActive, state == .arming else { return }
+
+        attemptID += 1
+        let attempt = attemptID
+        wasPlayingOnPress = false
+        pendingNotice = ""
+        notice = ""
+        errorMessage = ""
+        errorStatus = ""
+        setState(.starting)
+
+        do {
+            try await AudioSessionController.shared.ensureRecordPermission()
+        } catch {
+            // The permission prompt suspends the app and cancels the touch, so a stale
+            // attempt simply falls through; the next hold starts immediately.
+            guard attempt == attemptID else { return }
+            setError("麦克风权限没有开启。请在「设置」中允许 echo 使用麦克风，然后再按住重试。")
+            offerSettings()
+            return
+        }
+        guard attempt == attemptID, holdActive, state == .starting else { return }
+
+        let url = EchoRecorder.makeRecordingURL()
+        do {
+            try recorder.start(at: url)
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            guard attempt == attemptID else { return }
+            setError("录音没有启动，请检查麦克风权限后再按住按钮重试。")
+            return
+        }
+
+        recordingStartedAt = CACurrentMediaTime()
+        stageView.waveform.resetLive()
+        setState(.recording)
+        startTick()
+        Haptics.recordingStarted()
+    }
+
+    private func finishRecording(autoStopped: Bool, notice autoNotice: String) {
+        guard state == .recording else { return }
+        stopTick()
+        holdActive = false
+        wasPlayingOnPress = false
+        pushToTalkButton.resetPressed()
+
+        let elapsed = CACurrentMediaTime() - recordingStartedAt
+        pendingDuration = autoStopped
+            ? Design.Metric.maxRecordDuration
+            : min(elapsed, Design.Metric.maxRecordDuration)
+        pendingNotice = autoNotice
+        setState(.stopping)
+
+        guard let url = recorder.stop() else {
+            setError("录音没有保存成功，请按住按钮再试一次。")
+            return
+        }
+        Task {
+            await finalizeRecording(url: url, duration: pendingDuration, notice: pendingNotice)
+        }
+    }
+
+    private func finalizeRecording(url: URL, duration: TimeInterval, notice afterNotice: String) async {
+        let fileSize = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+        guard duration >= Design.Metric.minRecordDuration, fileSize > 0 else {
+            try? FileManager.default.removeItem(at: url)
+            pendingDuration = 0
+            pendingNotice = ""
+            notice = hasRecording
+                ? "刚才太短了，已保留上一段录音。"
+                : "刚才太短了，按住多说几个词再松开。"
+            setState(hasRecording ? .ready : .idle)
+            return
+        }
+
+        let envelope = try? await RecordingEnvelope.compute(url: url, count: Design.Metric.waveBarCount)
+
+        // Load the clip first; only once it decodes do we replace the previous recording.
+        guard (try? player.load(url: url)) != nil else {
+            try? FileManager.default.removeItem(at: url)
+            pendingDuration = 0
+            pendingNotice = ""
+            setError("录音没有保存成功，请按住按钮再试一次。")
+            return
+        }
+
+        if let previous = recordedURL, previous != url {
+            try? FileManager.default.removeItem(at: previous)
+        }
+        recordedURL = url
+        recordedDuration = max(Design.Metric.minRecordDuration, duration)
+        hasRecording = true
+        recordingEnvelope = envelope
+        errorMessage = ""
+        errorStatus = ""
+        notice = afterNotice
+        pendingDuration = 0
+        pendingNotice = ""
+
+        player.reset()
+        stageView.resetPlayback(total: recordedDuration)
+        setState(.ready)
+        Haptics.recordingReady()
+    }
+
+    private func cancelActiveRecording() {
+        attemptID += 1
+        wasPlayingOnPress = false
+        stopTick()
+        recorder.cancel()
+        pendingDuration = 0
+        pendingNotice = ""
+        notice = "已取消这次录音。" + (hasRecording ? "上一段录音还在，轻点可以听。" : "")
+        setState(hasRecording ? .ready : .idle)
+    }
+
+    private func discardRecording() {
+        stopPlayback()
+        if let url = recordedURL {
+            try? FileManager.default.removeItem(at: url)
+        }
+        recordedURL = nil
+        hasRecording = false
+        recordedDuration = 0
+        recordingEnvelope = nil
+        notice = ""
+        stageView.resetPlayback(total: recordedDuration)
+    }
+
+    private func setError(_ message: String, status: String = "无法录音") {
+        errorMessage = message + (hasRecording ? " 上一段录音还在，轻点可以听。" : "")
+        errorStatus = status
+        notice = ""
+        setState(.error)
+    }
+
+    // MARK: - Playback
+
+    private func playRecording() {
+        guard hasRecording, let url = recordedURL else { return }
+        errorMessage = ""
+        errorStatus = ""
+        notice = ""
+        stopPlayback()
+
+        if player.isAtEnd {
+            player.reset()
+        }
+        if !player.isLoaded, (try? player.load(url: url)) == nil {
+            playbackFailed()
+            return
+        }
+
+        stageView.waveform.setPlayhead(0)
+        setState(.playing)
+        do {
+            try player.play()
+        } catch {
+            playbackFailed()
+            return
+        }
+        startTick()
+        Haptics.playbackToggled()
+    }
+
+    private func playbackFailed() {
+        player.reset()
+        stageView.resetPlayback(total: recordedDuration)
+        notice = ""
+        errorMessage = "现在无法播放这段录音，请稍后再试。"
+        errorStatus = "播放失败"
+        setState(.error)
+    }
+
+    private func playbackFinished(successfully: Bool) {
+        guard state == .playing else { return }
+        stopTick()
+        player.reset()
+        stageView.setPlayback(current: recordedDuration, total: recordedDuration, progress: 1)
+        stageView.waveform.setPlayhead(1)
+        notice = successfully ? "播放结束。轻点再听一遍，或按住重录。" : "播放中断了。轻点再听一遍。"
+        setState(.ready)
+        Haptics.playbackToggled()
+    }
+
+    /// Pauses playback and rewinds to the start, like the prototype's `haltPlayback`.
+    private func stopPlayback() {
+        player.pause()
+        stopTick()
+        if state == .playing {
+            player.reset()
+            stageView.resetPlayback(total: recordedDuration)
+            stageView.waveform.setPlayhead(nil)
+        }
+    }
+
+    // MARK: - Clock (JS `startClock` / `playbackTick`)
+
+    private func startTick() {
+        guard tickTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 30.0, target: self, selector: #selector(tickFired), userInfo: nil, repeats: true)
+        RunLoop.main.add(timer, forMode: .common)
+        tickTimer = timer
+    }
+
+    private func stopTick() {
+        tickTimer?.invalidate()
+        tickTimer = nil
+    }
+
+    @objc private func tickFired() {
+        switch state {
+        case .recording:
+            let elapsed = CACurrentMediaTime() - recordingStartedAt
+            stageView.setTimerText(DurationFormat.string(from: min(Design.Metric.maxRecordDuration, elapsed)))
+            if let level = currentRecordingLevel() {
+                stageView.waveform.pushLevel(level)
+            }
+            if elapsed >= Design.Metric.maxRecordDuration {
+                finishRecording(autoStopped: true, notice: "已到 45 秒上限，录音自动结束。")
+            }
+
+        case .playing:
+            let total = max(recordedDuration, 0.001)
+            let current = currentPlaybackPosition()
+            if current >= total {
+                playbackFinished(successfully: true)
+                return
+            }
+            let progress = current / total
+            stageView.setPlayback(current: min(current, total), total: total, progress: progress)
+            stageView.waveform.setPlayhead(progress)
+
+        case .idle, .arming, .starting, .stopping, .ready, .error:
+            break
+        }
+    }
+
+    // MARK: - System events
+
+    private func currentRecordingLevel() -> CGFloat? {
+        if let decibels = recorder.averagePowerDecibels() {
+            return Meter.level(fromDecibels: decibels)
+        }
+        #if DEBUG
+        if let previewTime = previewLevelProvider?() {
+            // Synthetic speech-like motion for design previews.
+            let slow = abs(sin(previewTime * 1.9) * sin(previewTime * 0.7))
+            let fast = abs(sin(previewTime * 11.3))
+            return CGFloat(0.12 + 0.55 * slow + 0.3 * fast * slow)
+        }
+        #endif
+        return nil
+    }
+
+    private func currentPlaybackPosition() -> TimeInterval {
+        #if DEBUG
+        if let startedAt = previewPlaybackStartedAt {
+            return CACurrentMediaTime() - startedAt
+        }
+        #endif
+        return player.currentTime
+    }
+
+    private func observeSystemEvents() {
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(audioSessionInterrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
+        center.addObserver(self, selector: #selector(audioRouteChanged(_:)), name: AVAudioSession.routeChangeNotification, object: nil)
+        center.addObserver(self, selector: #selector(appDidEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
+    }
+
+    /// A phone call or Siri interrupts the audio session: keep what was captured so far.
+    @objc private func audioSessionInterrupted(_ notification: Notification) {
+        guard let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              AVAudioSession.InterruptionType(rawValue: rawType) == .began else { return }
+        switch state {
+        case .recording:
+            finishRecording(autoStopped: false, notice: "录音被打断，已保存打断前的部分。")
+        case .playing:
+            stopPlayback()
+            notice = "播放被打断。"
+            setState(.ready)
+        case .starting:
+            abandonPendingStart(message: "已取消。准备好麦克风后，再按住按钮录一次。")
+        case .idle, .arming, .stopping, .ready, .error:
+            break
+        }
+    }
+
+    /// Headphones unplugged: pause, per Apple's audio guidelines.
+    @objc private func audioRouteChanged(_ notification: Notification) {
+        guard let rawReason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              AVAudioSession.RouteChangeReason(rawValue: rawReason) == .oldDeviceUnavailable,
+              state == .playing else { return }
+        stopPlayback()
+        notice = ""
+        setState(.ready)
+    }
+
+    /// Without the audio background mode the session would be interrupted anyway; end the
+    /// recording on our terms so the clip is saved rather than lost.
+    @objc private func appDidEnterBackground() {
+        switch state {
+        case .recording:
+            finishRecording(autoStopped: false, notice: "切到后台，录音已自动结束。")
+        case .playing:
+            stopPlayback()
+            setState(.ready)
+        case .idle, .arming, .starting, .stopping, .ready, .error:
+            break
+        }
+    }
+
+    private func offerSettings() {
+        let alert = UIAlertController(
+            title: "需要麦克风权限",
+            message: "echo 用麦克风录制你的发音。请在「设置」中打开麦克风访问。",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "打开设置", style: .default) { _ in
+            if let url = URL(string: UIApplication.openSettingsURLString) {
+                UIApplication.shared.open(url)
+            }
+        })
+        alert.addAction(UIAlertAction(title: "稍后", style: .cancel))
+        present(alert, animated: true)
+    }
+}
+
+private extension NSLayoutConstraint {
+    func withPriority(_ priority: UILayoutPriority) -> NSLayoutConstraint {
+        self.priority = priority
+        return self
+    }
+}
+
+#if DEBUG
+// MARK: - Design-review previews
+
+/// `-echo-preview <state>` — seeds the state machine so each state can be inspected or
+/// captured without audio:
+///
+///     xcrun simctl launch <device> app.echo.ios -echo-preview recording
+///
+/// States: `idle` (default), `recording`, `ready`, `playing`, `error`.
+extension PracticeViewController {
+    private static let previewArgument = "-echo-preview"
+
+    func applyPreviewIfRequested() {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: Self.previewArgument), index + 1 < arguments.count else { return }
+        let state = arguments[index + 1]
+        guard state != "idle" else { return }
+
+        // The preview is a still-life: keep the real gesture pipeline out of it.
+        pushToTalkButton.isUserInteractionEnabled = false
+
+        switch state {
+        case "recording":
+            recordingStartedAt = CACurrentMediaTime() - 3.2
+            stageView.waveform.resetLive()
+            previewLevelProvider = { CACurrentMediaTime() }
+            setState(.recording)
+            startTick()
+
+        case "ready":
+            seedPreviewRecording(duration: 2.4)
+            setState(.ready)
+
+        case "playing":
+            seedPreviewRecording(duration: 6)
+            previewPlaybackStartedAt = CACurrentMediaTime() - 2.6
+            stageView.waveform.setPlayhead(0)
+            setState(.playing)
+            startTick()
+
+        case "error":
+            setError("麦克风权限没有开启。请在「设置」中允许 echo 使用麦克风，然后再按住重试。")
+
+        default:
+            assertionFailure("unknown preview state: \(state)")
+        }
+    }
+
+    /// Fakes a clip of `duration` seconds whose envelope resembles natural speech.
+    private func seedPreviewRecording(duration: TimeInterval) {
+        let profile = WaveformView.staticProfile(ready: true)
+        var generator = SystemRandomNumberGenerator()
+        recordingEnvelope = profile.live.map { CGFloat(min(1, $0 * Double.random(in: 0.55...1, using: &generator))) }
+        hasRecording = true
+        recordedDuration = duration
+        stageView.resetPlayback(total: duration)
+    }
+}
+#endif

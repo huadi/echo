@@ -1,0 +1,1611 @@
+<!doctype html>
+<!--
+  Open Design · OD Next handheld shell — platform-neutral phone (restrained camera dot and symmetric side keys — use when the brief names no platform).
+  Presentation shell for a phone-app prototype: keep the handset markup and
+  CSS, put the product inside the APP CONTENT slot (`.phone-content`). The
+  shell sets no typography, palette, spacing, or navigation for the app.
+  Derived from the Open Design mobile-app template (Apache-2.0).
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0a1416" />
+  <title>echo · 英语发音练习</title>
+  <style>
+    /* Native hidden remains authoritative over component flex/grid styles. */
+    [hidden]:not([hidden="until-found" i]) { display: none !important; }
+
+    :root {
+      --phone-screen-width: 390px;
+      --phone-screen-height: 844px;
+      --phone-bezel: 10px;
+      --phone-outer-radius: 52px;
+      --phone-screen-radius: 42px;
+      --phone-safe-top: 50px;
+      --phone-safe-bottom: 29px;
+      --phone-system-fg: #17181a;
+      --phone-screen-bg: #f8f8f9;
+      --phone-stage-bg: #eaebee;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 32px;
+      background:
+        radial-gradient(circle at 50% 15%, rgba(255,255,255,.94), transparent 35%),
+        var(--phone-stage-bg, #eaebee);
+      color: #191a1d;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    .phone-frame {
+      position: relative;
+      width: calc(var(--phone-screen-width, 390px) + var(--phone-bezel, 10px) * 2);
+      height: calc(var(--phone-screen-height, 844px) + var(--phone-bezel, 10px) * 2);
+      padding: var(--phone-bezel, 10px);
+      border-radius: var(--phone-outer-radius, 52px);
+      background:
+        linear-gradient(145deg, rgba(255,255,255,.2), transparent 17%),
+        linear-gradient(160deg, #3f4146 0%, #202227 48%, #0b0c0f 100%);
+      box-shadow:
+        inset 0 0 0 1px rgba(255,255,255,.13),
+        inset 0 0 0 2px rgba(0,0,0,.85),
+        0 32px 68px -20px rgba(10,12,16,.52),
+        0 10px 24px -10px rgba(10,12,16,.32);
+      isolation: isolate;
+    }
+
+    .phone-frame::before,
+    .phone-frame::after {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      top: 96px;
+      bottom: 96px;
+      width: 2px;
+      background: linear-gradient(to bottom, transparent, rgba(255,255,255,.13) 16%, transparent 30%, transparent 72%, rgba(255,255,255,.07) 88%, transparent);
+    }
+    .phone-frame::before { left: 0; }
+    .phone-frame::after { right: 0; }
+
+    .hardware-button {
+      position: absolute;
+      width: 4px;
+      border-radius: 3px;
+      background: linear-gradient(90deg, #08090b, #2a2d33 60%, #08090b);
+      box-shadow: inset 0 1px rgba(255,255,255,.08);
+    }
+    .hardware-button.volume { left: -3px; top: 222px; height: 86px; }
+    .hardware-button.power { right: -3px; top: 270px; height: 82px; }
+
+    .phone-screen {
+      position: relative;
+      width: var(--phone-screen-width, 390px);
+      height: var(--phone-screen-height, 844px);
+      overflow: hidden;
+      border-radius: var(--phone-screen-radius, 42px);
+      background: var(--phone-screen-bg, #f8f8f9);
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.05);
+    }
+
+    .phone-content {
+      position: absolute;
+      inset: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      padding-top: var(--phone-safe-top, 50px);
+      padding-bottom: var(--phone-safe-bottom, 29px);
+      background: var(--phone-screen-bg, #f8f8f9);
+    }
+    .phone-content::-webkit-scrollbar { display: none; }
+
+    .camera-dot {
+      position: absolute;
+      z-index: 20;
+      top: 13px;
+      left: 50%;
+      width: 10px;
+      height: 10px;
+      transform: translateX(-50%);
+      border-radius: 50%;
+      background: radial-gradient(circle at 38% 35%, #344154 0 12%, #0a0c10 34%, #000 76%);
+      box-shadow: 0 0 0 1px rgba(255,255,255,.06);
+      pointer-events: none;
+    }
+
+    .status-bar {
+      position: absolute;
+      z-index: 15;
+      inset: 0 0 auto;
+      height: var(--phone-safe-top, 50px);
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr);
+      align-items: start;
+      padding: 14px 20px 0;
+      color: var(--phone-system-fg, #17181a);
+      opacity: .8;
+      pointer-events: none;
+    }
+    .status-time {
+      justify-self: start;
+      display: flex;
+      align-items: center;
+      height: 15px;
+      font-size: 14px;
+      font-weight: 560;
+      line-height: 1;
+      letter-spacing: .01em;
+    }
+    .status-cutout-zone { width: 56px; }
+    .status-icons {
+      justify-self: end;
+      display: inline-flex;
+      align-items: center;
+      height: 15px;
+      gap: 6px;
+    }
+    .status-icons svg {
+      display: block;
+      flex: none;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.35;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .status-icons .connectivity { width: 15px; height: 12px; }
+    .status-icons .wifi { width: 15px; height: 12px; }
+    .status-icons .battery { width: 19px; height: 11px; }
+
+    .gesture-indicator {
+      position: absolute;
+      z-index: 20;
+      left: 50%;
+      bottom: 8px;
+      width: 96px;
+      height: 4px;
+      transform: translateX(-50%);
+      border-radius: 99px;
+      background: var(--phone-system-fg, #17181a);
+      opacity: .86;
+      pointer-events: none;
+    }
+
+    /* Preview-only content. Replace it without inheriting the style. */
+    .sample-app { min-height: 100%; padding: 18px 20px 34px; background: #f8f8f9; }
+    .sample-app .eyebrow { margin: 0 0 6px; color: #6b6e75; font-size: 12px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; }
+    .sample-app h1 { margin: 0; font-size: 29px; line-height: 1.14; letter-spacing: -.025em; }
+    .sample-app p { margin: 10px 0 25px; color: #666a72; line-height: 1.5; }
+    .sample-card { padding: 18px; border: 1px solid #e2e3e6; border-radius: 18px; background: #fff; box-shadow: 0 7px 20px rgba(20,22,28,.05); }
+    .sample-card + .sample-card { margin-top: 12px; }
+
+    /* Presentation scaling: keep the whole handset visible on short viewports. */
+    @media (max-height: 927px) { .phone-frame { zoom: 0.9; } }
+    @media (max-height: 840px) { .phone-frame { zoom: 0.82; } }
+    @media (max-height: 771px) { .phone-frame { zoom: 0.74; } }
+    @media (max-height: 702px) { .phone-frame { zoom: 0.66; } }
+    /* Narrow viewports: the handset chrome collapses and the screen fills the
+       viewport, so the app behaves like a real phone page instead of
+       scrolling sideways. */
+    @media (max-width: 480px) {
+      body { padding: 0; display: block; }
+      .phone-frame { width: 100%; height: 100dvh; padding: 0; border-radius: 0; background: none; box-shadow: none; zoom: 1; }
+      .phone-frame::before, .phone-frame::after, .hardware-button { display: none; }
+      .phone-screen { width: 100%; height: 100%; border-radius: 0; }
+    }
+  </style>
+  <style>
+    /* OD-LAYOUT-PRIMITIVES v1 — structure only: display, flex/grid, overflow, wrapping, ratio, geometry.
+       Put this @layer first; product CSS outside the layer wins ordinary layout rules.
+       Native hidden and closed-dialog states take precedence over component display rules. */
+    @layer od-layout {
+      [hidden]:not([hidden="until-found" i]) { display: none !important; }
+      dialog:not([open]) { display: none !important; }
+
+      :where(.od-stack,.od-row,.od-row-top,.od-cluster,.od-grid,.od-field,.od-stat,.od-cell,.od-tile) > :where(*) { min-width: 0; }
+
+      /* containers */
+      .od-stack   { display: flex; flex-direction: column; gap: var(--od-gap, 8px); }
+      .od-row     { display: flex; align-items: center; gap: var(--od-gap, 8px); }
+      .od-row-top { display: flex; align-items: flex-start; gap: var(--od-gap, 8px); }
+      .od-cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--od-gap, 8px); }
+      .od-fill    { flex: 1 1 0; min-width: 0; }
+      .od-fixed   { flex: none; }
+      .od-grid    { display: grid; gap: var(--od-gap, 12px); grid-template-columns: repeat(var(--od-cols, 3), minmax(0, 1fr)); }
+
+      /* stacked information: each piece is its own line — never sibling inline spans */
+      .od-stat, .od-field, .od-cell { display: grid; gap: var(--od-gap, 2px); }
+      :where(.od-stat,.od-field,.od-cell) > :where(*) { display: block; }
+      .od-tile { display: grid; grid-template-rows: auto 1fr; }
+      :where(.od-tile) > :where(*) { display: block; }
+
+      /* media keeps its intrinsic ratio by default; never a distorted or cropped
+         cover by accident. height:auto lets the ratio win over an <img height="…">
+         attribute. Cropping to a uniform box is an explicit opt-in: set --od-ratio
+         AND add .od-media-cover together (per the core rule, only where a crop is
+         deliberate — tile thumbs, decorative fills — never on full-frame content). */
+      .od-media { display: block; width: 100%; height: auto; aspect-ratio: var(--od-ratio, auto); }
+      .od-media-cover { object-fit: cover; }
+
+      /* functional inline SVG icons opt into bounded geometry; content SVGs keep their own */
+      .od-icon { display: inline-block; inline-size: var(--od-icon-size, 1em); block-size: var(--od-icon-size, 1em); flex: none; }
+
+      /* data text only — authored copy is rewritten to its budget instead */
+      .od-truncate { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+      .od-clamp-2, .od-clamp-3 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+      .od-clamp-2 { -webkit-line-clamp: 2; }
+      .od-clamp-3 { -webkit-line-clamp: 3; }
+      .od-lines-2 { min-height: calc(2 * 1.4em); }   /* block-level reservation for a shared baseline */
+      .od-nowrap  { white-space: nowrap; }           /* 数字+单位 · 价格+起 · 日期+星期 */
+      .od-keep    { word-break: keep-all; overflow-wrap: anywhere; } /* CJK labels break at spaces / <wbr> first */
+
+      /* screen skeleton (optional): bars take their own space, the middle scrolls — no padding guessed for chrome */
+      .od-screen { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+      .od-scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+
+      /* horizontal rail: the next item peeks at the edge; trailing room survives overflow */
+      .od-rail { display: flex; gap: var(--od-gap, 8px); overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none;
+                 padding-inline: var(--od-rail-pad, 16px); scroll-padding-inline: var(--od-rail-pad, 16px); }
+      .od-rail::-webkit-scrollbar { display: none; }
+      :where(.od-rail) > :where(*) { flex: none; scroll-snap-align: start; }
+      :where(.od-rail) > :where(:last-child) { margin-inline-end: var(--od-rail-pad, 16px); }
+
+      .od-spacer { flex: none; visibility: hidden; pointer-events: none; }
+      .od-touch  { min-width: 44px; min-height: 44px; }
+    }
+    :root [hidden]:where(:not([hidden="until-found" i])) { display: none; }
+    /* /OD-LAYOUT-PRIMITIVES v1 */
+
+    /* Phone chrome values stay separate from the product's design tokens. */
+    :root {
+      --phone-screen-bg: #0a1416;
+      --phone-system-fg: #f4f1e8;
+    }
+
+    /* echo — pocket speaking studio. */
+    :root {
+      color-scheme: dark;
+      --ink-950: #0a1416;
+      --ink-900: #0d191b;
+      --ink-850: #101f22;
+      --ink-800: #14272b;
+      --paper: #f4f1e8;
+      --paper-strong: #fffdf5;
+      --paper-dim: #c0cbc7;
+      --paper-muted: #91a39f;
+      --line: rgba(244, 241, 232, 0.12);
+      --line-strong: rgba(244, 241, 232, 0.2);
+      --lime: #d5f36b;
+      --lime-strong: #e6ff90;
+      --coral: #ff846f;
+      --coral-strong: #ffa08e;
+      --font-display: "Avenir Next", "Avenir", "Futura", "Trebuchet MS", sans-serif;
+      --font-ui: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Helvetica Neue", sans-serif;
+      --font-mono: "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+      --ease-out: cubic-bezier(0.22, 0.8, 0.28, 1);
+      --dur-fast: 160ms;
+      --dur-base: 220ms;
+    }
+
+    html { -webkit-text-size-adjust: 100%; }
+    body { -webkit-font-smoothing: antialiased; }
+
+    .phone-content {
+      background: var(--ink-950);
+      color: var(--paper);
+      font-family: var(--font-ui);
+    }
+
+    .app {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      min-height: 100%;
+      padding: 12px 20px 10px;
+      background: var(--ink-950);
+      color: var(--paper);
+      font-family: var(--font-ui);
+      font-size: 16px;
+      line-height: 1.5;
+    }
+
+    .topbar {
+      flex: none;
+      display: flex;
+      align-items: center;
+      height: 44px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .brand-mark {
+      flex: none;
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--lime);
+      color: var(--ink-950);
+    }
+    .brand-mark svg {
+      display: block;
+      width: 18px;
+      height: 18px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+    }
+    .brand-name {
+      display: block;
+      font-family: var(--font-display);
+      font-size: 22px;
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -0.02em;
+      color: var(--paper-strong);
+      white-space: nowrap;
+    }
+
+    .practice {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .stage-wrap {
+      flex: none;
+      margin-top: auto;
+      padding-top: 16px;
+    }
+    .stage {
+      padding: 12px 16px;
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      background: var(--ink-850);
+      transition: border-color var(--dur-base) ease;
+    }
+    .app[data-state="recording"] .stage { border-color: rgba(255, 132, 111, 0.38); }
+    .app[data-state="ready"] .stage,
+    .app[data-state="playing"] .stage { border-color: rgba(213, 243, 107, 0.28); }
+    .app[data-state="error"] .stage { border-color: rgba(255, 132, 111, 0.32); }
+
+    .stage-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      height: 24px;
+    }
+    .status-chip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 24px;
+      letter-spacing: 0.02em;
+      color: var(--paper-dim);
+      white-space: nowrap;
+    }
+    #statusLabel { display: block; }
+    .status-dot {
+      position: relative;
+      flex: none;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--paper-muted);
+      transition: background-color var(--dur-base) ease;
+    }
+    .status-dot::after {
+      content: "";
+      position: absolute;
+      inset: -4px;
+      border: 1px solid currentColor;
+      border-radius: 50%;
+      opacity: 0;
+      transform: scale(0.7);
+    }
+    .app[data-state="arming"] .status-dot,
+    .app[data-state="starting"] .status-dot,
+    .app[data-state="ready"] .status-dot,
+    .app[data-state="playing"] .status-dot {
+      background: var(--lime);
+      color: var(--lime);
+    }
+    .app[data-state="recording"] .status-dot,
+    .app[data-state="stopping"] .status-dot,
+    .app[data-state="error"] .status-dot {
+      background: var(--coral);
+      color: var(--coral);
+    }
+    .app[data-state="recording"] .status-dot::after,
+    .app[data-state="playing"] .status-dot::after,
+    .app[data-state="starting"] .status-dot::after {
+      animation: dot-pulse 1.3s var(--ease-out) infinite;
+    }
+    .app[data-state="recording"] .status-dot::after { animation-duration: 1.05s; }
+    @keyframes dot-pulse {
+      0% { opacity: 0.75; transform: scale(0.8); }
+      70%, 100% { opacity: 0; transform: scale(1.9); }
+    }
+
+    .timer {
+      flex: none;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 24px;
+      letter-spacing: 0.01em;
+      color: var(--paper-dim);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .wave {
+      display: grid;
+      grid-template-columns: repeat(30, minmax(0, 1fr));
+      align-items: center;
+      justify-items: center;
+      height: 48px;
+      margin-top: 12px;
+      color: var(--lime);
+      opacity: 0.55;
+      transition: color var(--dur-base) ease, opacity var(--dur-base) ease;
+    }
+    .wave-bar {
+      display: block;
+      width: 3px;
+      max-width: 100%;
+      height: 100%;
+      border-radius: 99px;
+      background: currentColor;
+      transform: scaleY(var(--bar, 0.2));
+      transform-origin: center;
+    }
+    .app[data-state="arming"] .wave { opacity: 0.85; }
+    .app[data-state="starting"] .wave { opacity: 0.5; }
+    .app[data-state="recording"] .wave,
+    .app[data-state="stopping"] .wave { color: var(--coral); opacity: 1; }
+    .app[data-state="stopping"] .wave { opacity: 0.65; }
+    .app[data-state="ready"] .wave,
+    .app[data-state="playing"] .wave { opacity: 1; }
+    .app[data-state="error"] .wave { color: var(--paper-muted); opacity: 0.45; }
+    .app[data-state="recording"] .wave-bar,
+    .app[data-state="playing"] .wave-bar {
+      animation: wave-live var(--dur, 0.8s) ease-in-out var(--delay, 0s) infinite alternate;
+    }
+    @keyframes wave-live {
+      from { transform: scaleY(var(--bar, 0.2)); }
+      to { transform: scaleY(var(--live, 0.8)); }
+    }
+
+    .playback-panel {
+      display: none;
+      margin-top: 12px;
+    }
+    .app[data-state="ready"] .playback-panel,
+    .app[data-state="playing"] .playback-panel {
+      display: block;
+      animation: playback-in 180ms var(--ease-out) both;
+    }
+    .playback-meta {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      height: 20px;
+      margin-bottom: 8px;
+    }
+    .playback-label {
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 20px;
+      letter-spacing: 0.02em;
+      color: var(--paper-muted);
+      white-space: nowrap;
+    }
+    .playback-time {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 20px;
+      color: var(--paper-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .playback-current {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--paper-strong);
+    }
+    .progress-track {
+      position: relative;
+      width: 100%;
+      height: 8px;
+      border-radius: 99px;
+      background: rgba(244, 241, 232, 0.14);
+    }
+    .progress-fill {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border-radius: 99px;
+      background: var(--lime);
+      transform: scaleX(0);
+      transform-origin: left center;
+    }
+    .app[data-state="ready"] .timer,
+    .app[data-state="playing"] .timer { visibility: hidden; }
+    @keyframes playback-in {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .hint {
+      margin: 8px 0 0;
+      min-height: 20px;
+      font-size: 15px;
+      line-height: 1.55;
+      color: var(--paper-dim);
+      text-wrap: pretty;
+      transition: color var(--dur-fast) ease;
+    }
+    .app[data-hint-tone="error"] .hint { color: var(--coral-strong); }
+
+    .deck {
+      flex: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin-top: 12px;
+    }
+    .ptt-orbit {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 160px;
+      height: 152px;
+    }
+    .ptt-halo {
+      position: absolute;
+      top: 4px;
+      left: 8px;
+      width: 144px;
+      height: 144px;
+      border: 2px solid var(--lime);
+      border-radius: 50%;
+      opacity: 0;
+      transform: scale(1.06);
+      pointer-events: none;
+      transition: opacity 180ms ease, transform 180ms var(--ease-out), border-color 180ms ease;
+    }
+    .ptt {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      width: 140px;
+      height: 140px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: var(--lime);
+      color: var(--ink-950);
+      font-family: var(--font-ui);
+      cursor: pointer;
+      appearance: none;
+      -webkit-appearance: none;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+      transition: transform var(--dur-fast) var(--ease-out), background-color 180ms ease, color 180ms ease;
+    }
+    .ptt.is-held { transform: scale(0.955); }
+    .ptt:focus-visible { outline: 3px solid var(--paper-strong); outline-offset: 5px; }
+    .ptt-label {
+      display: block;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.2;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+    .ptt-stop { display: none; }
+
+    .app[data-state="recording"] .ptt { background: var(--coral); color: var(--ink-950); }
+    .app[data-state="playing"] .ptt { background: var(--paper); color: var(--ink-950); }
+    .app[data-state="starting"] .ptt,
+    .app[data-state="stopping"] .ptt { background: var(--lime-strong); color: var(--ink-950); }
+    .app[data-state="playing"] .ptt-mic { display: none; }
+    .app[data-state="playing"] .ptt-stop { display: inline-block; }
+
+    .app[data-state="arming"] .ptt-halo { animation: halo-charge 200ms linear forwards; }
+    .app[data-state="starting"] .ptt-halo {
+      opacity: 0.95;
+      transform: scale(1);
+      border-color: var(--coral);
+      animation: halo-breathe 900ms ease-in-out infinite alternate;
+    }
+    .app[data-state="recording"] .ptt-halo {
+      opacity: 1;
+      transform: scale(1);
+      border-color: var(--coral);
+      animation: halo-breathe 1050ms ease-in-out infinite alternate;
+    }
+    .app[data-state="stopping"] .ptt-halo {
+      opacity: 0.85;
+      transform: scale(1);
+      border-color: var(--coral);
+    }
+    .app[data-state="ready"] .ptt-halo {
+      opacity: 0.55;
+      transform: scale(1.015);
+      border-color: var(--lime);
+    }
+    .app[data-state="playing"] .ptt-halo {
+      opacity: 1;
+      transform: scale(1.015);
+      border-color: var(--lime);
+      animation: halo-breathe 1200ms ease-in-out infinite alternate;
+    }
+    .app[data-state="error"] .ptt-halo {
+      opacity: 0.85;
+      transform: scale(1.015);
+      border-color: var(--coral);
+    }
+    @keyframes halo-charge {
+      from { opacity: 0.2; transform: scale(1.07); border-color: var(--lime); }
+      to { opacity: 1; transform: scale(1); border-color: var(--coral); }
+    }
+    @keyframes halo-breathe {
+      from { transform: scale(1); opacity: 1; }
+      to { transform: scale(1.075); opacity: 0.28; }
+    }
+
+    .gesture-legend {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 8px 0 0;
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.4;
+      color: var(--paper-muted);
+      white-space: nowrap;
+    }
+    .gesture-legend .sep {
+      flex: none;
+      width: 3px;
+      height: 3px;
+      border-radius: 50%;
+      background: currentColor;
+      opacity: 0.55;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      .app[data-state="idle"] .ptt:hover,
+      .app[data-state="ready"] .ptt:hover,
+      .app[data-state="error"] .ptt:hover { background: var(--lime-strong); }
+      .app[data-state="recording"] .ptt:hover { background: var(--coral-strong); }
+      .app[data-state="playing"] .ptt:hover { background: var(--paper-strong); }
+    }
+
+    @media (max-width: 350px) {
+      .app { padding-inline: 16px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .app, .app *, .app *::before, .app *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+      }
+      .app[data-state="recording"] .wave-bar,
+      .app[data-state="playing"] .wave-bar {
+        animation: none !important;
+        transform: scaleY(var(--live, 0.8));
+      }
+      .app[data-state="recording"] .status-dot::after,
+      .app[data-state="playing"] .status-dot::after,
+      .app[data-state="starting"] .status-dot::after {
+        animation: none !important;
+        opacity: 0.55;
+        transform: scale(1.25);
+      }
+      .app[data-state="recording"] .ptt-halo,
+      .app[data-state="playing"] .ptt-halo,
+      .app[data-state="starting"] .ptt-halo { animation: none !important; }
+      .app[data-state="arming"] .ptt-halo {
+        animation: none !important;
+        opacity: 1;
+        transform: scale(1);
+        border-color: var(--coral);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="phone-frame" data-phone-shell data-platform="neutral">
+    <span class="hardware-button volume" aria-hidden="true"></span>
+    <span class="hardware-button power" aria-hidden="true"></span>
+
+    <section class="phone-screen" data-phone-screen>
+      <main class="phone-content" data-phone-content>
+        <!-- APP CONTENT START -->
+        <div class="app" id="app" data-state="idle" data-hint-tone="normal">
+          <header class="topbar">
+            <div class="brand" aria-label="echo，英语发音练习">
+              <span class="brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 20 20" focusable="false">
+                  <path d="M3 10h1.4M7 6.2v7.6M10.5 3.6v12.8M14 6.8v6.4M17 9.2v1.6" />
+                </svg>
+              </span>
+              <span class="brand-name" lang="en">echo</span>
+            </div>
+          </header>
+
+          <main class="practice">
+            <div class="stage-wrap">
+              <section class="stage" aria-label="录音与播放">
+                <div class="stage-head">
+                  <div class="status-chip">
+                    <span class="status-dot" aria-hidden="true"></span>
+                    <span id="statusLabel">待录</span>
+                  </div>
+                  <span class="timer od-nowrap" id="timer" aria-hidden="true">00:00.000</span>
+                </div>
+                <div class="wave" id="wave" aria-hidden="true"></div>
+                <div class="playback-panel">
+                  <div class="playback-meta">
+                    <span class="playback-label">播放进度</span>
+                    <span class="playback-time od-nowrap"><span class="playback-current" id="playbackCurrent">00:00.000</span><span class="playback-total"> / <span id="playbackTotal">00:00.000</span></span></span>
+                  </div>
+                  <div class="progress-track" aria-hidden="true"><span class="progress-fill" id="progressFill"></span></div>
+                </div>
+              </section>
+              <p class="hint" id="stageHint" aria-live="polite">按住下方按钮开始说，录完轻点播放。</p>
+            </div>
+          </main>
+
+          <footer class="deck">
+            <div class="ptt-orbit">
+              <span class="ptt-halo" aria-hidden="true"></span>
+              <button class="ptt" id="ptt" type="button" aria-describedby="pttHint" aria-label="按住说话录音，松开完成，录好后轻点播放">
+                <svg class="od-icon ptt-mic" style="--od-icon-size: 26px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                  <rect x="9" y="3" width="6" height="11" rx="3" />
+                  <path d="M5.75 10.75v.75a6.25 6.25 0 0 0 12.5 0v-.75M12 17.75v3M8.75 20.75h6.5" />
+                </svg>
+                <svg class="od-icon ptt-stop" style="--od-icon-size: 26px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                  <rect x="7" y="7" width="10" height="10" rx="2" />
+                </svg>
+                <span class="ptt-label" id="pttLabel">按住说话</span>
+              </button>
+            </div>
+            <p class="gesture-legend" id="pttHint">
+              <span>按住录音</span><span class="sep" aria-hidden="true"></span><span>松开发音</span><span class="sep" aria-hidden="true"></span><span>轻点播放</span>
+            </p>
+          </footer>
+        </div>
+        <!-- APP CONTENT END -->
+      </main>
+
+      <div class="status-bar" aria-hidden="true">
+        <span class="status-time">9:41</span>
+        <span class="status-cutout-zone"></span>
+        <span class="status-icons">
+          <svg class="connectivity" viewBox="0 0 15 12"><path d="M1.5 10.5v-2m4 2v-4.5m4 4.5v-7m4 7v-9"/></svg>
+          <svg class="wifi" viewBox="0 0 16 12"><path d="M1.5 4.7a9.2 9.2 0 0 1 13 0M4.2 7.3a5.4 5.4 0 0 1 7.6 0M6.9 10a1.55 1.55 0 0 1 2.2 0"/></svg>
+          <svg class="battery" viewBox="0 0 20 11"><rect x=".75" y="1.25" width="16.5" height="8.5" rx="2"/><path d="M18.5 4v3M3.2 3.4h10.4v4.2H3.2z" fill="currentColor" stroke="none"/></svg>
+        </span>
+      </div>
+      <div class="camera-dot" aria-hidden="true"></div>
+      <div class="gesture-indicator" aria-hidden="true"></div>
+    </section>
+  </div>
+  <script>
+    (() => {
+      "use strict";
+
+      const HOLD_MS = 200;
+      const MIN_RECORD_MS = 300;
+      const MAX_RECORD_SECONDS = 45;
+      const WAVE_BAR_COUNT = 30;
+
+      const STATUS = {
+        idle: "待录",
+        arming: "继续按住",
+        starting: "连接麦克风",
+        recording: "正在录音",
+        stopping: "保存中",
+        ready: "已录好",
+        playing: "正在播放",
+        error: "无法录音"
+      };
+
+      const PTT_LABEL = {
+        idle: "按住说话",
+        arming: "继续按住",
+        starting: "正在打开",
+        recording: "松开完成",
+        stopping: "正在保存",
+        ready: "按住重录",
+        playing: "轻点停止",
+        error: "按住重试"
+      };
+
+      const PTT_ARIA = {
+        idle: "按住说话录音，松开完成，录好后轻点播放",
+        arming: "继续按住开始录音",
+        starting: "正在打开麦克风",
+        recording: "松开按钮完成录音",
+        stopping: "正在保存录音",
+        ready: "按住重新录音，轻点播放已有录音",
+        playing: "正在播放录音，轻点停止",
+        error: "按住重试录音"
+      };
+
+      const STATE_HINT = {
+        arming: "继续按住，马上开始录音…",
+        starting: "正在连接麦克风…",
+        recording: "松开按钮，完成这段录音。",
+        stopping: "正在保存录音…",
+        playing: "正在播放你的录音，轻点按钮停止。"
+      };
+
+      const IDLE_HINT = "按住下方按钮开始说，录完轻点播放。";
+      const READY_HINT = "录好了。轻点播放，按住按钮重新录。";
+
+      const app = document.getElementById("app");
+      const waveEl = document.getElementById("wave");
+      const statusLabel = document.getElementById("statusLabel");
+      const timerEl = document.getElementById("timer");
+      const playbackCurrent = document.getElementById("playbackCurrent");
+      const playbackTotal = document.getElementById("playbackTotal");
+      const progressFill = document.getElementById("progressFill");
+      const stageHint = document.getElementById("stageHint");
+      const ptt = document.getElementById("ptt");
+      const pttLabel = document.getElementById("pttLabel");
+
+      const audio = new Audio();
+      audio.preload = "auto";
+
+      let state = "idle";
+
+      let holdActive = false;
+      let wasPlayingOnPress = false;
+      let pressTimer = 0;
+      let activePointerId = null;
+
+      let attemptId = 0;
+      let mediaStream = null;
+      let mediaRecorder = null;
+      let recordChunks = [];
+      let recordingStartedAt = 0;
+      let pendingDurationMs = 0;
+      let pendingNotice = "";
+      let clockTimer = 0;
+
+      let recordedUrl = null;
+      let recordedDurationMs = 0;
+      let hasRecording = false;
+
+      let playbackRaf = 0;
+      let playbackToken = 0;
+
+      let notice = "";
+      let errorMessage = "";
+      let errorStatus = "";
+
+      const waveBars = [];
+
+      function stopStream(stream) {
+        if (!stream) return;
+        try {
+          stream.getTracks().forEach((track) => track.stop());
+        } catch (error) {}
+      }
+
+      function haptic(ms) {
+        if (typeof navigator.vibrate !== "function") return;
+        if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        try { navigator.vibrate(ms); } catch (error) {}
+      }
+
+      function formatDurationMs(ms) {
+        const numeric = Number.isFinite(ms) ? ms : 0;
+        const safeMs = Math.max(0, Math.round(numeric));
+        const minutes = Math.floor(safeMs / 60000);
+        const seconds = Math.floor((safeMs % 60000) / 1000);
+        const millis = safeMs % 1000;
+        return String(minutes).padStart(2, "0") + ":" + String(seconds).padStart(2, "0") + "." + String(millis).padStart(3, "0");
+      }
+
+      function setPlaybackUI(currentMs, ratio) {
+        const safeCurrentMs = Math.max(0, Math.min(recordedDurationMs, Number.isFinite(currentMs) ? currentMs : 0));
+        const safeRatio = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
+        const currentText = formatDurationMs(safeCurrentMs);
+        const totalText = formatDurationMs(recordedDurationMs);
+        if (playbackCurrent.textContent !== currentText) playbackCurrent.textContent = currentText;
+        if (playbackTotal.textContent !== totalText) playbackTotal.textContent = totalText;
+        progressFill.style.transform = "scaleX(" + safeRatio.toFixed(4) + ")";
+      }
+
+      function resetPlaybackUI() {
+        setPlaybackUI(0, 0);
+      }
+
+      function timerText() {
+        switch (state) {
+          case "recording":
+            return formatDurationMs(Math.min(MAX_RECORD_SECONDS * 1000, performance.now() - recordingStartedAt));
+          case "stopping":
+            return formatDurationMs(pendingDurationMs);
+          case "playing":
+            return formatDurationMs(Math.min(audio.currentTime * 1000, recordedDurationMs)) + " / " + formatDurationMs(recordedDurationMs);
+          case "ready":
+          case "error":
+            return hasRecording ? formatDurationMs(recordedDurationMs) : "00:00.000";
+          default:
+            return "00:00.000";
+        }
+      }
+
+      function render() {
+        const statusText = state === "error" ? (errorStatus || STATUS.error) : STATUS[state];
+        statusLabel.textContent = statusText;
+        pttLabel.textContent = PTT_LABEL[state];
+        ptt.setAttribute(
+          "aria-label",
+          state === "error" && hasRecording ? "按住重试录音，轻点播放上一段录音" : PTT_ARIA[state]
+        );
+
+        if (state === "error") {
+          stageHint.textContent = errorMessage || "录音没有成功，请按住按钮再试一次。";
+          app.dataset.hintTone = "error";
+        } else {
+          app.dataset.hintTone = "normal";
+          if (state === "idle") stageHint.textContent = notice || IDLE_HINT;
+          else if (state === "ready") stageHint.textContent = notice || READY_HINT;
+          else stageHint.textContent = STATE_HINT[state] || "";
+        }
+
+        timerEl.textContent = timerText();
+        playbackTotal.textContent = formatDurationMs(recordedDurationMs);
+      }
+
+      function setState(nextState) {
+        state = nextState;
+        app.dataset.state = nextState;
+        render();
+      }
+
+      function hash01(n) {
+        const value = Math.sin(n * 12.9898 + 3.7) * 43758.5453;
+        return value - Math.floor(value);
+      }
+
+      function applyWave(mode) {
+        const last = waveBars.length - 1;
+        for (let i = 0; i < waveBars.length; i += 1) {
+          const t = last > 0 ? i / last : 0;
+          const envelope = 0.35 + 0.65 * Math.sin(Math.PI * t);
+          const noise = hash01(i + 1);
+          const noise2 = hash01(i + 91);
+          const level = mode === "ready"
+            ? 0.2 + (0.36 + 0.4 * noise) * envelope
+            : 0.08 + (0.2 + 0.2 * noise) * envelope;
+          const live = 0.34 + (0.3 + 0.36 * noise2) * envelope;
+          const bar = waveBars[i];
+          bar.style.setProperty("--bar", level.toFixed(3));
+          bar.style.setProperty("--live", Math.min(1, live).toFixed(3));
+          bar.style.setProperty("--dur", (0.58 + noise2 * 0.34).toFixed(2) + "s");
+          bar.style.setProperty("--delay", "-" + (noise * 0.7).toFixed(2) + "s");
+        }
+      }
+
+      function createWave() {
+        const fragment = document.createDocumentFragment();
+        for (let i = 0; i < WAVE_BAR_COUNT; i += 1) {
+          const bar = document.createElement("span");
+          bar.className = "wave-bar";
+          waveBars.push(bar);
+          fragment.appendChild(bar);
+        }
+        waveEl.appendChild(fragment);
+      }
+
+      function clearClock() {
+        if (clockTimer) {
+          clearInterval(clockTimer);
+          clockTimer = 0;
+        }
+      }
+
+      function startClock() {
+        clearClock();
+        clockTimer = window.setInterval(() => {
+          if (state !== "recording") return;
+          const elapsedMs = performance.now() - recordingStartedAt;
+          timerEl.textContent = formatDurationMs(Math.min(MAX_RECORD_SECONDS * 1000, elapsedMs));
+          if (elapsedMs >= MAX_RECORD_SECONDS * 1000) {
+            releasePointer();
+            holdActive = false;
+            wasPlayingOnPress = false;
+            ptt.classList.remove("is-held");
+            finishRecording(true);
+          }
+        }, 33);
+      }
+
+      function releasePointer() {
+        const pointerId = activePointerId;
+        activePointerId = null;
+        if (pointerId === null) return;
+        try {
+          if (ptt.hasPointerCapture(pointerId)) ptt.releasePointerCapture(pointerId);
+        } catch (error) {}
+      }
+
+      function haltPlayback() {
+        playbackToken += 1;
+        if (playbackRaf) {
+          cancelAnimationFrame(playbackRaf);
+          playbackRaf = 0;
+        }
+        try { audio.pause(); } catch (error) {}
+      }
+
+      function discardRecording() {
+        haltPlayback();
+        if (recordedUrl) {
+          URL.revokeObjectURL(recordedUrl);
+          recordedUrl = null;
+        }
+        hasRecording = false;
+        recordedDurationMs = 0;
+        notice = "";
+        resetPlaybackUI();
+        try {
+          audio.removeAttribute("src");
+          audio.load();
+        } catch (error) {}
+        applyWave("idle");
+      }
+
+      function setError(message, statusText) {
+        errorMessage = message + (hasRecording ? " 上一段录音还在，轻点可以听。" : "");
+        errorStatus = statusText || "无法录音";
+        notice = "";
+        applyWave(hasRecording ? "ready" : "idle");
+        setState("error");
+      }
+
+      function handlePlaybackError() {
+        if (state !== "playing") return;
+        discardRecording();
+        setError("这段录音无法播放。请按住按钮重新录一段。", "播放失败");
+      }
+
+      function playbackTick() {
+        if (state !== "playing") {
+          playbackRaf = 0;
+          return;
+        }
+        const durationMs = Math.max(recordedDurationMs, 1);
+        const currentMs = Math.max(0, audio.currentTime * 1000);
+        const ratio = Math.max(0, Math.min(1, currentMs / durationMs));
+        setPlaybackUI(Math.min(currentMs, recordedDurationMs), ratio);
+        playbackRaf = requestAnimationFrame(playbackTick);
+      }
+
+      function playRecording() {
+        if (!hasRecording || !recordedUrl) return;
+        errorMessage = "";
+        errorStatus = "";
+        notice = "";
+        haltPlayback();
+        if (audio.ended || audio.currentTime * 1000 >= Math.max(50, recordedDurationMs - 50)) {
+          try { audio.currentTime = 0; } catch (error) {}
+        }
+        resetPlaybackUI();
+        setState("playing");
+        const token = ++playbackToken;
+        let playResult;
+        try {
+          playResult = audio.play();
+        } catch (error) {
+          handlePlaybackError();
+          return;
+        }
+        if (playResult && typeof playResult.catch === "function") {
+          playResult.catch(() => {
+            if (token !== playbackToken || state !== "playing") return;
+            handlePlaybackError();
+          });
+        }
+        if (playbackRaf) cancelAnimationFrame(playbackRaf);
+        playbackRaf = requestAnimationFrame(playbackTick);
+      }
+
+      function handleTap() {
+        const stoppedPlayback = wasPlayingOnPress;
+        wasPlayingOnPress = false;
+
+        if (stoppedPlayback) {
+          notice = "";
+          resetPlaybackUI();
+          applyWave(hasRecording ? "ready" : "idle");
+          setState(hasRecording ? "ready" : "idle");
+          return;
+        }
+
+        if (hasRecording) {
+          playRecording();
+          return;
+        }
+
+        notice = "还没有录音。按住按钮说一句，松开后再轻点播放。";
+        applyWave("idle");
+        setState("idle");
+      }
+
+      function settleIdleAfterAbort(message) {
+        wasPlayingOnPress = false;
+        notice = message || "";
+        resetPlaybackUI();
+        applyWave(hasRecording ? "ready" : "idle");
+        setState(hasRecording ? "ready" : "idle");
+      }
+
+      function abandonPendingStart(message) {
+        attemptId += 1;
+        wasPlayingOnPress = false;
+        notice = message || "";
+        resetPlaybackUI();
+        applyWave(hasRecording ? "ready" : "idle");
+        setState(hasRecording ? "ready" : "idle");
+      }
+
+      function cancelActiveRecording() {
+        attemptId += 1;
+        wasPlayingOnPress = false;
+        clearClock();
+        const recorder = mediaRecorder;
+        mediaRecorder = null;
+        if (recorder) {
+          recorder.ondataavailable = null;
+          recorder.onstop = null;
+          recorder.onerror = null;
+          try {
+            if (recorder.state !== "inactive") recorder.stop();
+          } catch (error) {}
+        }
+        if (mediaStream) {
+          stopStream(mediaStream);
+          mediaStream = null;
+        }
+        recordChunks = [];
+        recordingStartedAt = 0;
+        pendingDurationMs = 0;
+        pendingNotice = "";
+        notice = "已取消这次录音。" + (hasRecording ? "上一段录音还在，轻点可以听。" : "");
+        resetPlaybackUI();
+        applyWave(hasRecording ? "ready" : "idle");
+        setState(hasRecording ? "ready" : "idle");
+      }
+
+      function startHold() {
+        if (holdActive || state === "stopping") return false;
+
+        wasPlayingOnPress = state === "playing";
+        if (wasPlayingOnPress) haltPlayback();
+
+        holdActive = true;
+        notice = "";
+        errorMessage = "";
+        errorStatus = "";
+        ptt.classList.add("is-held");
+        setState("arming");
+
+        pressTimer = window.setTimeout(() => {
+          pressTimer = 0;
+          beginRecording();
+        }, HOLD_MS);
+        return true;
+      }
+
+      function endHold(cancelled) {
+        if (!holdActive) return;
+        holdActive = false;
+        if (pressTimer) {
+          clearTimeout(pressTimer);
+          pressTimer = 0;
+        }
+        ptt.classList.remove("is-held");
+
+        if (state === "arming") {
+          if (cancelled) {
+            settleIdleAfterAbort("已取消。");
+          } else {
+            handleTap();
+          }
+          return;
+        }
+
+        if (state === "starting") {
+          abandonPendingStart(cancelled
+            ? "已取消。麦克风准备好后，再按住按钮录一次。"
+            : "准备好麦克风后，再按住按钮录一次。");
+          return;
+        }
+
+        if (state === "recording") {
+          if (cancelled) cancelActiveRecording();
+          else finishRecording(false);
+          return;
+        }
+
+        wasPlayingOnPress = false;
+      }
+
+      function pickMimeType() {
+        if (!window.MediaRecorder || typeof window.MediaRecorder.isTypeSupported !== "function") return "";
+        const types = [
+          "audio/webm;codecs=opus",
+          "audio/webm",
+          "audio/mp4;codecs=mp4a.40.2",
+          "audio/mp4",
+          "audio/ogg;codecs=opus"
+        ];
+        for (let i = 0; i < types.length; i += 1) {
+          if (window.MediaRecorder.isTypeSupported(types[i])) return types[i];
+        }
+        return "";
+      }
+
+      function micErrorMessage(error) {
+        const name = error && error.name ? error.name : "";
+        if (name === "NotAllowedError" || name === "SecurityError" || name === "PermissionDeniedError") {
+          return "麦克风权限没有开启。请允许浏览器使用麦克风；若在预览中，请在新窗口打开后重试。";
+        }
+        if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+          return "没有检测到麦克风，请连接麦克风后再按住按钮重试。";
+        }
+        if (name === "NotReadableError" || name === "TrackStartError") {
+          return "麦克风正被其他应用占用，关闭后请再按住按钮重试。";
+        }
+        if (name === "OverconstrainedError") {
+          return "当前麦克风不可用，请更换设备后再按住按钮重试。";
+        }
+        return "录音没有启动，请检查麦克风权限后再按住按钮重试。";
+      }
+
+      async function beginRecording() {
+        if (!holdActive || state !== "arming") return;
+
+        const id = ++attemptId;
+        wasPlayingOnPress = false;
+        pendingNotice = "";
+        notice = "";
+        errorMessage = "";
+        errorStatus = "";
+        setState("starting");
+
+        if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+          setError("当前页面无法调用麦克风，请在新窗口打开并允许权限后重试。", "无法录音");
+          return;
+        }
+        if (typeof window.MediaRecorder !== "function") {
+          setError("当前浏览器不支持录音，请换用新版 Safari、Chrome 或 Edge 再试。", "无法录音");
+          return;
+        }
+
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+          });
+        } catch (error) {
+          if (id !== attemptId) return;
+          setError(micErrorMessage(error), "无法录音");
+          return;
+        }
+
+        if (id !== attemptId || !holdActive) {
+          stopStream(stream);
+          return;
+        }
+
+        let recorder;
+        try {
+          const mimeType = pickMimeType();
+          recorder = mimeType ? new window.MediaRecorder(stream, { mimeType }) : new window.MediaRecorder(stream);
+        } catch (error) {
+          stopStream(stream);
+          if (id === attemptId) setError("录音没有启动，请按住按钮再试一次。", "无法录音");
+          return;
+        }
+
+        mediaStream = stream;
+        mediaRecorder = recorder;
+        recordChunks = [];
+        pendingDurationMs = 0;
+
+        recorder.ondataavailable = (event) => {
+          if (event.data && event.data.size > 0) recordChunks.push(event.data);
+        };
+
+        recorder.onerror = () => {
+          if (id !== attemptId) return;
+          if (state !== "recording" && state !== "stopping") return;
+          attemptId += 1;
+          clearClock();
+          holdActive = false;
+          wasPlayingOnPress = false;
+          ptt.classList.remove("is-held");
+          if (mediaRecorder === recorder) mediaRecorder = null;
+          if (mediaStream === stream) mediaStream = null;
+          recorder.onstop = null;
+          stopStream(stream);
+          try {
+            if (recorder.state !== "inactive") recorder.stop();
+          } catch (error) {}
+          setError("录音中断了，请按住按钮重新录一段。", "无法录音");
+        };
+
+        recorder.onstop = () => finalizeRecording(id, stream, recorder);
+
+        try {
+          recorder.start(100);
+        } catch (error) {
+          mediaRecorder = null;
+          if (mediaStream === stream) mediaStream = null;
+          recorder.ondataavailable = null;
+          recorder.onstop = null;
+          recorder.onerror = null;
+          stopStream(stream);
+          if (id === attemptId) setError("录音没有启动，请按住按钮再试一次。", "无法录音");
+          return;
+        }
+
+        recordingStartedAt = performance.now();
+        applyWave("idle");
+        setState("recording");
+        startClock();
+        haptic(12);
+      }
+
+      function finishRecording(autoStopped) {
+        if (state !== "recording") return;
+        clearClock();
+        holdActive = false;
+        wasPlayingOnPress = false;
+        ptt.classList.remove("is-held");
+
+        const elapsed = autoStopped
+          ? MAX_RECORD_SECONDS * 1000
+          : Math.min(performance.now() - recordingStartedAt, MAX_RECORD_SECONDS * 1000);
+        pendingDurationMs = Math.max(0, elapsed);
+        pendingNotice = autoStopped ? "已到 45 秒上限，录音自动结束。" : "";
+
+        const recorder = mediaRecorder;
+        if (!recorder) {
+          if (mediaStream) {
+            stopStream(mediaStream);
+            mediaStream = null;
+          }
+          setError("录音没有保存成功，请按住按钮再试一次。", "无法录音");
+          return;
+        }
+
+        setState("stopping");
+        try {
+          if (recorder.state !== "inactive") recorder.stop();
+          else finalizeRecording(attemptId, mediaStream, recorder);
+        } catch (error) {
+          if (mediaRecorder === recorder) mediaRecorder = null;
+          if (mediaStream) {
+            stopStream(mediaStream);
+            mediaStream = null;
+          }
+          setError("录音没有保存成功，请按住按钮再试一次。", "无法录音");
+        }
+      }
+
+      function finalizeRecording(id, stream, recorder) {
+        if (id !== attemptId) {
+          stopStream(stream);
+          return;
+        }
+
+        const mimeType = recorder && recorder.mimeType ? recorder.mimeType : "";
+        stopStream(stream);
+        if (mediaStream === stream) mediaStream = null;
+        if (mediaRecorder === recorder) mediaRecorder = null;
+
+        const chunks = recordChunks;
+        recordChunks = [];
+        const durationMs = pendingDurationMs;
+        const noticeAfter = pendingNotice;
+        pendingDurationMs = 0;
+        pendingNotice = "";
+        recordingStartedAt = 0;
+
+        const hasBytes = chunks.some((chunk) => chunk && chunk.size > 0);
+        if (durationMs < MIN_RECORD_MS || !hasBytes) {
+          resetPlaybackUI();
+          applyWave(hasRecording ? "ready" : "idle");
+          notice = hasRecording
+            ? "刚才太短了，已保留上一段录音。"
+            : "刚才太短了，按住多说几个词再松开。";
+          setState(hasRecording ? "ready" : "idle");
+          return;
+        }
+
+        const blob = new Blob(chunks, { type: mimeType || chunks[0].type || "audio/webm" });
+        if (blob.size === 0) {
+          resetPlaybackUI();
+          applyWave(hasRecording ? "ready" : "idle");
+          notice = hasRecording
+            ? "刚才没有录到声音，已保留上一段录音。"
+            : "刚才没有录到声音，按住按钮再说一次。";
+          setState(hasRecording ? "ready" : "idle");
+          return;
+        }
+
+        const nextUrl = URL.createObjectURL(blob);
+        if (recordedUrl) URL.revokeObjectURL(recordedUrl);
+        recordedUrl = nextUrl;
+        recordedDurationMs = Math.max(MIN_RECORD_MS, Math.round(durationMs));
+        hasRecording = true;
+        errorMessage = "";
+        errorStatus = "";
+        notice = noticeAfter;
+
+        try { audio.pause(); } catch (error) {}
+        audio.src = nextUrl;
+        try { audio.load(); } catch (error) {}
+
+        resetPlaybackUI();
+        applyWave("ready");
+        setState("ready");
+        haptic(16);
+      }
+
+      function bindEvents() {
+        ptt.addEventListener("pointerdown", (event) => {
+          if (event.pointerType === "mouse" && event.button !== 0) return;
+          if (!startHold()) return;
+          activePointerId = event.pointerId;
+          try { ptt.setPointerCapture(event.pointerId); } catch (error) {}
+        });
+
+        ptt.addEventListener("pointerup", (event) => {
+          if (activePointerId !== event.pointerId) return;
+          activePointerId = null;
+          endHold(false);
+        });
+
+        ptt.addEventListener("pointercancel", (event) => {
+          if (activePointerId !== event.pointerId) return;
+          activePointerId = null;
+          endHold(true);
+        });
+
+        window.addEventListener("pointerup", (event) => {
+          if (activePointerId !== event.pointerId) return;
+          activePointerId = null;
+          endHold(false);
+        });
+
+        window.addEventListener("pointercancel", (event) => {
+          if (activePointerId !== event.pointerId) return;
+          activePointerId = null;
+          endHold(true);
+        });
+
+        ptt.addEventListener("lostpointercapture", (event) => {
+          if (activePointerId !== event.pointerId) return;
+          activePointerId = null;
+          endHold(true);
+        });
+
+        ptt.addEventListener("keydown", (event) => {
+          if (event.key !== " " && event.key !== "Enter") return;
+          event.preventDefault();
+          if (event.repeat) return;
+          startHold();
+        });
+
+        ptt.addEventListener("keyup", (event) => {
+          if (event.key !== " " && event.key !== "Enter") return;
+          event.preventDefault();
+          endHold(false);
+        });
+
+        ptt.addEventListener("blur", () => {
+          if (holdActive) endHold(true);
+        });
+
+        ptt.addEventListener("contextmenu", (event) => {
+          event.preventDefault();
+        });
+
+        audio.addEventListener("ended", () => {
+          if (state !== "playing") return;
+          playbackToken += 1;
+          if (playbackRaf) {
+            cancelAnimationFrame(playbackRaf);
+            playbackRaf = 0;
+          }
+          setPlaybackUI(recordedDurationMs, 1);
+          notice = "播放结束。轻点再听一遍，或按住重录。";
+          setState("ready");
+        });
+
+        audio.addEventListener("error", () => {
+          if (state === "playing") handlePlaybackError();
+        });
+
+        window.addEventListener("pagehide", () => {
+          attemptId += 1;
+          if (pressTimer) {
+            clearTimeout(pressTimer);
+            pressTimer = 0;
+          }
+          clearClock();
+          haltPlayback();
+          if (mediaRecorder) {
+            const recorder = mediaRecorder;
+            mediaRecorder = null;
+            recorder.ondataavailable = null;
+            recorder.onerror = null;
+            recorder.onstop = null;
+            try {
+              if (recorder.state !== "inactive") recorder.stop();
+            } catch (error) {}
+          }
+          if (mediaStream) {
+            stopStream(mediaStream);
+            mediaStream = null;
+          }
+          if (recordedUrl) {
+            URL.revokeObjectURL(recordedUrl);
+            recordedUrl = null;
+          }
+        });
+      }
+
+      function init() {
+        createWave();
+        applyWave("idle");
+        resetPlaybackUI();
+        setState("idle");
+        bindEvents();
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
