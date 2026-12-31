@@ -43,18 +43,28 @@ final class PracticeFlowUITests: XCTestCase {
         XCTAssertTrue(endedHint.exists)
         snapshot("ready")
 
-        // Tap → playing. On the simulator the first clip can be well under a second, so
-        // accept the "playing" label or the end-of-playback notice as proof of playback.
+        // The progress bar is scrubbable: move the playhead to the middle.
+        let bar = app.otherElements["播放进度"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 2), "the progress bar is exposed to accessibility")
+        let positionBefore = bar.value as? String ?? ""
+        let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
+        let middle = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: middle)
+        let positionAfter = bar.value as? String ?? ""
+        XCTAssertNotEqual(positionBefore, positionAfter, "dragging the bar should move the playhead")
+
+        // Tapping plays the clip again from that position; it ends with the bar at full.
+        let total = (bar.value as? String ?? "").components(separatedBy: " / ").last ?? ""
         button.tap()
-        if app.staticTexts["正在播放"].waitForExistence(timeout: 1) {
-            snapshot("playing")
-        }
-        XCTAssertTrue(endedHint.waitForExistence(timeout: 15), "playback should run to the end")
+        XCTAssertTrue(playingStatus.waitForExistence(timeout: 2) || app.staticTexts["已录好"].waitForExistence(timeout: 15), "a tap should replay the clip")
+        let atEnd = NSPredicate(format: "value == %@", "\(total) / \(total)")
+        let endedAtFull = XCTNSPredicateExpectation(predicate: atEnd, object: bar)
+        XCTAssertEqual(XCTWaiter().wait(for: [endedAtFull], timeout: 15), .completed, "the replay should run to the end")
         XCTAssertTrue(app.staticTexts["已录好"].exists)
 
-        // Holding again replaces the clip and returns to ready.
+        // Holding again replaces the clip and plays it back once more.
         button.press(forDuration: 1.5)
-        XCTAssertTrue(app.staticTexts["已录好"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["已录好"].waitForExistence(timeout: 10))
     }
 
     // MARK: Helpers

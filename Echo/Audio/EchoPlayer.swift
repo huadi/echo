@@ -15,7 +15,10 @@ final class EchoPlayer: NSObject, AVAudioPlayerDelegate {
 
     var isPlaying: Bool { player?.isPlaying ?? false }
     var isLoaded: Bool { player != nil }
-    var currentTime: TimeInterval { player?.currentTime ?? 0 }
+    var currentTime: TimeInterval {
+        get { player?.currentTime ?? 0 }
+        set { player?.currentTime = max(0, min(newValue, duration)) }
+    }
 
     /// True once the playhead has reached (or nearly reached) the end, so a replay starts over.
     var isAtEnd: Bool {

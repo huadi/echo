@@ -143,14 +143,15 @@ final class WaveformView: UIView {
 
     // MARK: Playback
 
-    /// Bars after `progress` (0…1) are dimmed; `nil` lights the whole wave.
+    /// Bars after `progress` (0…1) are dimmed; `nil` (or 0, nothing played yet) lights the whole wave.
     /// Hot path during playback, so only bars whose state actually changes are touched.
     func setPlayhead(_ progress: Double?) {
         let last = CGFloat(barCount - 1)
+        let position = (progress ?? 0) > 0 ? progress : nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (index, bar) in bars.enumerated() {
-            let passed = progress.map { CGFloat(index) / last <= $0 } ?? true
+            let passed = position.map { CGFloat(index) / last <= $0 } ?? true
             let target: Float = passed ? 1 : 0.35
             if bar.opacity != target { bar.opacity = target }
         }

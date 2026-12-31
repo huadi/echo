@@ -22,10 +22,7 @@ final class StageView: UIView {
     private let playbackPanel = UIView()
     private let playbackLabel = UILabel()
     private let playbackTimeLabel = UILabel()
-    private let progressTrack = UIView()
-    private let progressFill = UIView()
-    private var progressFillWidth: NSLayoutConstraint!
-    private var progress: CGFloat = 0
+    private let progressBar = SeekableProgressView()
     private var panelIsShown = false
 
     init() {
@@ -108,16 +105,9 @@ final class StageView: UIView {
         meta.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([meta.heightAnchor.constraint(equalToConstant: 20)])
 
-        progressTrack.backgroundColor = Design.Palette.paper.withAlphaComponent(0.14)
-        progressTrack.layer.cornerRadius = 4
-        progressTrack.clipsToBounds = true
-        progressFill.backgroundColor = Design.Palette.lime
-        progressFill.layer.cornerRadius = 4
-        progressFill.translatesAutoresizingMaskIntoConstraints = false
-        progressFillWidth = progressFill.widthAnchor.constraint(equalToConstant: 0)
-        progressTrack.addSubview(progressFill)
+        progressBar.translatesAutoresizingMaskIntoConstraints = false
 
-        let panelStack = UIStackView(arrangedSubviews: [meta, progressTrack])
+        let panelStack = UIStackView(arrangedSubviews: [meta, progressBar])
         panelStack.axis = .vertical
         panelStack.spacing = 8
         panelStack.translatesAutoresizingMaskIntoConstraints = false
@@ -127,22 +117,38 @@ final class StageView: UIView {
             panelStack.bottomAnchor.constraint(equalTo: playbackPanel.bottomAnchor),
             panelStack.leadingAnchor.constraint(equalTo: playbackPanel.leadingAnchor),
             panelStack.trailingAnchor.constraint(equalTo: playbackPanel.trailingAnchor),
-            progressTrack.heightAnchor.constraint(equalToConstant: 8),
-            progressFill.topAnchor.constraint(equalTo: progressTrack.topAnchor),
-            progressFill.bottomAnchor.constraint(equalTo: progressTrack.bottomAnchor),
-            progressFill.leadingAnchor.constraint(equalTo: progressTrack.leadingAnchor),
-            progressFillWidth,
+            progressBar.heightAnchor.constraint(equalToConstant: 8),
         ])
+    }
+
+    /// The 8pt bar is thin; treat the 8pt of empty space above and below it as part of the
+    /// scrubber so it is an easy target without changing the design's spacing.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        if hit !== progressBar, !playbackPanel.isHidden {
+            let local = progressBar.convert(point, from: self)
+            if progressBar.isPointInExpandedHitArea(local) {
+                return progressBar
+            }
+        }
+        return hit
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         pulseRing.frame = statusDot.bounds.insetBy(dx: -4, dy: -4)
         pulseRing.path = UIBezierPath(ovalIn: pulseRing.bounds).cgPath
-        applyProgress()
     }
 
     // MARK: Updates
+
+    /// Forwards scrubbing to the owner.
+    var onSeek: ((Double) -> Void)? {
+        get { progressBar.onSeek }
+        set { progressBar.onSeek = newValue }
+    }
+
+    var isScrubbing: Bool { progressBar.isScrubbing }
 
     /// Applies everything derived from the state. Called on every state change.
     func configure(_ model: Model) {
@@ -178,12 +184,9 @@ final class StageView: UIView {
         time.append(.styled(" / ", font: Typography.playbackTotal, color: Design.Palette.paperMuted))
         time.append(.styled(totalText, font: Typography.playbackTotal, color: Design.Palette.paperMuted))
         playbackTimeLabel.attributedText = time
-        self.progress = CGFloat(min(1, max(0, progress)))
-        applyProgress()
-    }
-
-    private func applyProgress() {
-        progressFillWidth.constant = progressTrack.bounds.width * progress
+        progressBar.setProgress(progress)
+        progressBar.accessibilityValue = "\(currentText) / \(totalText)"
+        progressBar.accessibilityStep = total > 0 ? min(1, 5 / total) : 0.1
     }
 
     /// Rewinds the progress display to the start while keeping the clip's length.

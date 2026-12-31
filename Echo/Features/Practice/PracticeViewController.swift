@@ -60,6 +60,9 @@ final class PracticeViewController: UIViewController {
         player.onFinish = { [weak self] success in
             self?.playbackFinished(successfully: success)
         }
+        stageView.onSeek = { [weak self] ratio in
+            self?.seek(toRatio: ratio)
+        }
         pushToTalkButton.onPressBegan = { [weak self] in self?.pressBegan() }
         pushToTalkButton.onHold = { [weak self] in self?.holdDelayElapsed() }
         pushToTalkButton.onRelease = { [weak self] in self?.pressReleased() }
@@ -248,12 +251,18 @@ final class PracticeViewController: UIViewController {
         halo.update(for: state)
 
         // The wave is live-driven while recording, frozen while saving, and the
-        // envelope + playhead while playing; every other state shows the rest shape.
+        // envelope + playhead while playing; every other state shows the rest shape
+        // with the playhead where the clip was paused.
         switch state {
         case .recording, .stopping, .playing:
             break
         case .idle, .arming, .starting, .ready, .error:
             restoreWave()
+            if hasRecording {
+                syncPlaybackPosition()
+            } else {
+                stageView.waveform.setPlayhead(nil)
+            }
         }
 
         if UIAccessibility.isVoiceOverRunning {
@@ -289,7 +298,6 @@ final class PracticeViewController: UIViewController {
     }
 
     private func restoreWave() {
-        stageView.waveform.setPlayhead(nil)
         if let envelope = recordingEnvelope, hasRecording {
             stageView.waveform.setEnvelope(envelope, animated: true)
         } else {
@@ -297,12 +305,36 @@ final class PracticeViewController: UIViewController {
         }
     }
 
+    /// Mirrors the player's current position onto the bar, the time label and the wave.
+    private func syncPlaybackPosition() {
+        let total = max(recordedDuration, 0.001)
+        let current = min(currentPlaybackPosition(), total)
+        let ratio = current / total
+        stageView.setPlayback(current: current, total: total, progress: ratio)
+        stageView.waveform.setPlayhead(ratio)
+    }
+
+    /// Scrubbing: jump the clip to `ratio` of its length, whether paused or playing.
+    private func seek(toRatio ratio: Double) {
+        guard hasRecording, player.isLoaded else { return }
+        let total = recordedDuration
+        let time = min(total, max(0, ratio * total))
+        player.currentTime = time
+        stageView.setPlayback(current: time, total: total, progress: ratio)
+        stageView.waveform.setPlayhead(ratio)
+        #if DEBUG
+        if previewPlaybackStartedAt != nil {
+            previewPlaybackStartedAt = CACurrentMediaTime() - time
+        }
+        #endif
+    }
+
     // MARK: - Press handling (JS `startHold` / `endHold`)
 
     private func pressBegan() {
         guard !holdActive, state != .stopping else { return }
         wasPlayingOnPress = state == .playing
-        if wasPlayingOnPress { stopPlayback() }
+        if wasPlayingOnPress { stopPlayback(rewind: true) }
         holdActive = true
         notice = ""
         errorMessage = ""
@@ -365,7 +397,8 @@ final class PracticeViewController: UIViewController {
     private func handleTap() {
         if wasPlayingOnPress {
             wasPlayingOnPress = false
-            stopPlayback()
+            // Pausing keeps the position so a scrub followed by a tap resumes there.
+            stopPlayback(rewind: false)
             notice = ""
             setState(hasRecording ? .ready : .idle)
             return
@@ -504,7 +537,7 @@ final class PracticeViewController: UIViewController {
     }
 
     private func discardRecording() {
-        stopPlayback()
+        stopPlayback(rewind: true)
         if let url = recordedURL {
             try? FileManager.default.removeItem(at: url)
         }
@@ -533,7 +566,7 @@ final class PracticeViewController: UIViewController {
         // and shows it again once playback is over.
         pendingPlaybackNotice = userInitiated ? "" : notice
         notice = ""
-        stopPlayback()
+        stopPlayback(rewind: false)
 
         if player.isAtEnd {
             player.reset()
@@ -578,7 +611,9 @@ final class PracticeViewController: UIViewController {
     private func playbackFinished(successfully: Bool) {
         guard state == .playing else { return }
         stopTick()
-        player.reset()
+        // AVAudioPlayer rewinds to 0 on its own once finished; park it at the end so the bar
+        // shows where playback stopped, and the next tap restarts (see `isAtEnd`).
+        player.currentTime = recordedDuration
         stageView.setPlayback(current: recordedDuration, total: recordedDuration, progress: 1)
         stageView.waveform.setPlayhead(1)
         let ending = successfully ? "播放结束。轻点再听一遍，或按住重录。" : "播放中断了。轻点再听一遍。"
@@ -588,14 +623,18 @@ final class PracticeViewController: UIViewController {
         Haptics.playbackToggled()
     }
 
-    /// Pauses playback and rewinds to the start, like the prototype's `haltPlayback`.
-    private func stopPlayback() {
+    /// Pauses playback. `rewind` returns to the start (re-recording, discarding);
+    /// otherwise the position is kept so a tap resumes where the clip was paused.
+    private func stopPlayback(rewind: Bool) {
         player.pause()
         stopTick()
-        if state == .playing {
+        guard state == .playing else { return }
+        if rewind {
             player.reset()
             stageView.resetPlayback(total: recordedDuration)
             stageView.waveform.setPlayhead(nil)
+        } else {
+            syncPlaybackPosition()
         }
     }
 
@@ -632,6 +671,7 @@ final class PracticeViewController: UIViewController {
                 playbackFinished(successfully: true)
                 return
             }
+            guard !stageView.isScrubbing else { return }
             let progress = current / total
                 stageView.setPlayback(current: min(current, total), total: total, progress: progress)
             stageView.waveform.setPlayhead(progress)
@@ -682,7 +722,7 @@ final class PracticeViewController: UIViewController {
         case .recording:
             finishRecording(autoStopped: false, notice: "录音被打断，已保存打断前的部分。")
         case .playing:
-            stopPlayback()
+            stopPlayback(rewind: false)
             notice = "播放被打断。"
             setState(.ready)
         case .starting:
@@ -697,7 +737,7 @@ final class PracticeViewController: UIViewController {
         guard let rawReason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
               AVAudioSession.RouteChangeReason(rawValue: rawReason) == .oldDeviceUnavailable,
               state == .playing else { return }
-        stopPlayback()
+        stopPlayback(rewind: false)
         notice = ""
         setState(.ready)
     }
@@ -709,7 +749,7 @@ final class PracticeViewController: UIViewController {
         case .recording:
             finishRecording(autoStopped: false, notice: "切到后台，录音已自动结束。")
         case .playing:
-            stopPlayback()
+            stopPlayback(rewind: false)
             setState(.ready)
         case .idle, .arming, .starting, .stopping, .ready, .error:
             break
