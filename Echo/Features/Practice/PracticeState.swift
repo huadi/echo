@@ -38,7 +38,7 @@ enum PracticeState: CaseIterable {
         case .starting: return "正在打开"
         case .recording: return "松开完成"
         case .stopping: return "正在保存"
-        case .ready: return "按住重录"
+        case .ready: return "轻点播放\n按住录音"
         case .playing: return "轻点停止"
         case .error: return "按住重试"
         }
@@ -60,7 +60,7 @@ enum PracticeState: CaseIterable {
     /// Contextual hint shown under the stage. `nil` means "use the idle/ready default or a pending notice".
     var hint: String? {
         switch self {
-        case .arming: return "继续按住，马上开始录音…"
+        case .arming: return PracticeState.armingHint
         case .starting: return "正在连接麦克风…"
         case .recording: return "松开按钮，完成这段录音。"
         case .stopping: return "正在保存录音…"
@@ -68,6 +68,10 @@ enum PracticeState: CaseIterable {
         case .idle, .ready, .error: return nil
         }
     }
+
+    /// Pressing down: with a clip to play, releasing right away plays it instead of recording.
+    static let armingHint = "继续按住，马上开始录音…"
+    static let armingHintWithRecording = "继续按住，马上开始录音；松开播放录音"
 
     static let idleHint = "按住下方按钮开始说，录完轻点播放。"
     static let readyHint = "录好了。轻点播放，按住按钮重新录。"

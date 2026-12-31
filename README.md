@@ -23,7 +23,7 @@ idle ──按住─▶ arming ──200ms─▶ starting ──麦克风就绪�
 idle/ready ◀─轻点───────── playing ◀─轻点───────── ready ◀─ stopping
 ```
 
-- 轻点：有待播录音则播放；播放中则停止；没有录音时给出提示。
+- 松开后录音保存，并**自动播放一次**；之后轻点可再听，播放中轻点则停止。
 - 按住期间替换上一段录音；录音短于 0.3s 则丢弃并保留上一段。
 - 麦克风权限被拒、音频中断（来电）、退后台、拔耳机等都有对应处理。
 
@@ -53,7 +53,7 @@ Scripts/MakeAppIcon.swift  生成 App 图标
 Debug 构建支持直接进入某个状态截图（不需要真的录音）：
 
 ```bash
-xcrun simctl launch booted app.echo.ios -echo-preview recording   # ready | playing | error
+xcrun simctl launch booted app.echo.ios -echo-preview recording   # ready | playing | repeat | error
 ```
 
 ## 测试

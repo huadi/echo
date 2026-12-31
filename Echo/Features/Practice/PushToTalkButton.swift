@@ -42,6 +42,7 @@ final class PushToTalkButton: UIControl {
         }
         stopIcon.isHidden = true
         titleLabel.textAlignment = .center
+        titleLabel.numberOfLines = 0
         titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         let stack = UIStackView(arrangedSubviews: [microphoneIcon, stopIcon, titleLabel])

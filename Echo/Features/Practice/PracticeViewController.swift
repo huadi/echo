@@ -41,6 +41,8 @@ final class PracticeViewController: UIViewController {
     private var recordingStartedAt: TimeInterval = 0
     private var pendingDuration: TimeInterval = 0
     private var pendingNotice = ""
+    /// A notice that was shown when a clip was auto-played, repeated once playback is over.
+    private var pendingPlaybackNotice = ""
     private var tickTimer: Timer?
     #if DEBUG
     /// Hooks for `-echo-preview` (see the design-review extension at the bottom of this file).
@@ -265,6 +267,9 @@ final class PracticeViewController: UIViewController {
         }
         if state == .idle { return notice.isEmpty ? PracticeState.idleHint : notice }
         if state == .ready { return notice.isEmpty ? PracticeState.readyHint : notice }
+        if state == .arming {
+            return hasRecording ? PracticeState.armingHintWithRecording : PracticeState.armingHint
+        }
         return state.hint ?? ""
     }
 
@@ -480,6 +485,11 @@ final class PracticeViewController: UIViewController {
         stageView.resetPlayback(total: recordedDuration)
         setState(.ready)
         Haptics.recordingReady()
+
+        // Hear it back right away: the fresh clip plays once on its own.
+        if UIApplication.shared.applicationState == .active {
+            playRecording(userInitiated: false)
+        }
     }
 
     private func cancelActiveRecording() {
@@ -515,10 +525,13 @@ final class PracticeViewController: UIViewController {
 
     // MARK: - Playback
 
-    private func playRecording() {
+    private func playRecording(userInitiated: Bool = true) {
         guard hasRecording, let url = recordedURL else { return }
         errorMessage = ""
         errorStatus = ""
+        // An auto-play keeps the notice that came with the clip (e.g. the 45 s limit)
+        // and shows it again once playback is over.
+        pendingPlaybackNotice = userInitiated ? "" : notice
         notice = ""
         stopPlayback()
 
@@ -535,11 +548,22 @@ final class PracticeViewController: UIViewController {
         do {
             try player.play()
         } catch {
-            playbackFailed()
+            if userInitiated {
+                playbackFailed()
+            } else {
+                // Auto-play is a nicety; if the audio session is unavailable just stay ready.
+                player.reset()
+                stageView.resetPlayback(total: recordedDuration)
+                notice = pendingPlaybackNotice
+                pendingPlaybackNotice = ""
+                setState(.ready)
+            }
             return
         }
         startTick()
-        Haptics.playbackToggled()
+        if userInitiated {
+            Haptics.playbackToggled()
+        }
     }
 
     private func playbackFailed() {
@@ -557,7 +581,9 @@ final class PracticeViewController: UIViewController {
         player.reset()
         stageView.setPlayback(current: recordedDuration, total: recordedDuration, progress: 1)
         stageView.waveform.setPlayhead(1)
-        notice = successfully ? "播放结束。轻点再听一遍，或按住重录。" : "播放中断了。轻点再听一遍。"
+        let ending = successfully ? "播放结束。轻点再听一遍，或按住重录。" : "播放中断了。轻点再听一遍。"
+        notice = [pendingPlaybackNotice, ending].filter { !$0.isEmpty }.joined(separator: " ")
+        pendingPlaybackNotice = ""
         setState(.ready)
         Haptics.playbackToggled()
     }
@@ -607,7 +633,7 @@ final class PracticeViewController: UIViewController {
                 return
             }
             let progress = current / total
-            stageView.setPlayback(current: min(current, total), total: total, progress: progress)
+                stageView.setPlayback(current: min(current, total), total: total, progress: progress)
             stageView.waveform.setPlayhead(progress)
 
         case .idle, .arming, .starting, .stopping, .ready, .error:

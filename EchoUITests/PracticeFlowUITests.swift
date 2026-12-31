@@ -28,23 +28,28 @@ final class PracticeFlowUITests: XCTestCase {
 
         // Hold to record. The first attempt may be interrupted by the microphone permission
         // alert, which cancels the touch; grant it and hold again.
-        for _ in 0..<3 where !app.staticTexts["已录好"].exists {
+        for _ in 0..<3 where !app.staticTexts["已录好"].exists && !app.staticTexts["正在播放"].exists {
             button.press(forDuration: 3)
             grantMicrophonePermissionIfNeeded()
         }
-        XCTAssertTrue(app.staticTexts["已录好"].waitForExistence(timeout: 5), "releasing the hold should save the clip")
+
+        // The fresh clip plays back once on its own.
+        let playingStatus = app.staticTexts["正在播放"]
+        let endedHint = app.staticTexts["播放结束。轻点再听一遍，或按住重录。"]
+        XCTAssertTrue(playingStatus.waitForExistence(timeout: 5) || endedHint.exists, "the new clip should play back automatically")
+        XCTAssertTrue(app.staticTexts["已录好"].waitForExistence(timeout: 15), "auto-playback should run to the end")
         XCTAssertEqual(button.label, "按住重新录音，轻点播放已有录音")
         XCTAssertTrue(app.staticTexts["播放进度"].exists, "the playback panel appears once a clip exists")
+        XCTAssertTrue(endedHint.exists)
         snapshot("ready")
 
         // Tap → playing. On the simulator the first clip can be well under a second, so
         // accept the "playing" label or the end-of-playback notice as proof of playback.
         button.tap()
-        let ended = app.staticTexts["播放结束。轻点再听一遍，或按住重录。"]
         if app.staticTexts["正在播放"].waitForExistence(timeout: 1) {
             snapshot("playing")
         }
-        XCTAssertTrue(ended.waitForExistence(timeout: 15), "playback should run to the end")
+        XCTAssertTrue(endedHint.waitForExistence(timeout: 15), "playback should run to the end")
         XCTAssertTrue(app.staticTexts["已录好"].exists)
 
         // Holding again replaces the clip and returns to ready.
