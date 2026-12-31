@@ -18,8 +18,7 @@ final class StageView: UIView {
 
     let waveform = WaveformView()
 
-    private let statusDot = UIView()
-    private let pulseRing = CAShapeLayer()
+    private let statusDot = StatusDotView()
     private var pulseDuration: CFTimeInterval?
     private let statusLabel = UILabel()
     private let timerLabel = UILabel()
@@ -67,14 +66,7 @@ final class StageView: UIView {
         head.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([head.heightAnchor.constraint(equalToConstant: Design.Metric.stageHeadHeight)])
 
-        statusDot.layer.cornerRadius = 4
         statusDot.backgroundColor = Design.Palette.paperMuted
-
-        pulseRing.lineWidth = 1
-        pulseRing.fillColor = nil
-        pulseRing.strokeColor = Design.Palette.paperMuted.cgColor
-        pulseRing.opacity = 0
-        statusDot.layer.addSublayer(pulseRing)
 
         statusLabel.style(PracticeState.idle.statusText, font: Typography.status, color: Design.Palette.paperDim, kernInEm: 0.02)
         timerLabel.style("00:00.000", font: Typography.timer, color: Design.Palette.paperDim)
@@ -131,12 +123,6 @@ final class StageView: UIView {
 
     /// The 8pt bar is thin; treat the 8pt of empty space above and below it as part of the
     /// scrubber so it is an easy target without changing the design's spacing.
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        pulseRing.frame = statusDot.bounds.insetBy(dx: -4, dy: -4)
-        pulseRing.path = UIBezierPath(ovalIn: pulseRing.bounds).cgPath
-    }
-
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let hit = super.hitTest(point, with: event)
         if hit !== progressBar, panelIsActive {
@@ -166,7 +152,7 @@ final class StageView: UIView {
         }.startAnimation()
         animateLayer(Design.Motion.base) {
             layer.borderColor = model.state.stageBorderColor.cgColor
-            pulseRing.strokeColor = model.state.statusDotColor.cgColor
+            statusDot.pulseRing.strokeColor = model.state.statusDotColor.cgColor
         }
         updatePulse(duration: model.state.statusDotPulseDuration)
         setTimerText(model.timerText)
@@ -231,19 +217,19 @@ final class StageView: UIView {
 
     private func updatePulse(duration: CFTimeInterval?) {
         if let previous = pulseDuration, previous == duration,
-           pulseRing.animation(forKey: "pulse.scale") != nil || UIAccessibility.isReduceMotionEnabled {
+           statusDot.pulseRing.animation(forKey: "pulse.scale") != nil || UIAccessibility.isReduceMotionEnabled {
             return
         }
         pulseDuration = duration
-        pulseRing.removeAnimation(forKey: "pulse.scale")
-        pulseRing.removeAnimation(forKey: "pulse.opacity")
+        statusDot.pulseRing.removeAnimation(forKey: "pulse.scale")
+        statusDot.pulseRing.removeAnimation(forKey: "pulse.opacity")
 
         guard let duration, !UIAccessibility.isReduceMotionEnabled else {
             // Reduced-motion fallback from the CSS: a steady, slightly enlarged ring.
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            pulseRing.opacity = duration == nil ? 0 : 0.55
-            pulseRing.transform = duration == nil ? CATransform3DMakeScale(0.7, 0.7, 1) : CATransform3DMakeScale(1.25, 1.25, 1)
+            statusDot.pulseRing.opacity = duration == nil ? 0 : 0.55
+            statusDot.pulseRing.transform = duration == nil ? CATransform3DMakeScale(0.7, 0.7, 1) : CATransform3DMakeScale(1.25, 1.25, 1)
             CATransaction.commit()
             return
         }
@@ -259,7 +245,37 @@ final class StageView: UIView {
             animation.duration = duration
             animation.timingFunction = Design.Motion.easeOut
             animation.repeatCount = .infinity
-            pulseRing.add(animation, forKey: "pulse.\(animation.keyPath == "transform.scale" ? "scale" : "opacity")")
+            statusDot.pulseRing.add(animation, forKey: "pulse.\(animation.keyPath == "transform.scale" ? "scale" : "opacity")")
         }
+    }
+}
+
+/// The 8pt status dot together with its pulse ring. The ring's geometry is derived from the
+/// dot's own final bounds here — a parent's `layoutSubviews` can run before the dot (nested in
+/// stack views) has a size, which used to leave the ring centred on the dot's corner.
+private final class StatusDotView: UIView {
+    let pulseRing = CAShapeLayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isAccessibilityElement = false
+        layer.cornerRadius = 4
+        pulseRing.lineWidth = 1
+        pulseRing.fillColor = nil
+        pulseRing.strokeColor = Design.Palette.paperMuted.cgColor
+        pulseRing.opacity = 0
+        layer.addSublayer(pulseRing)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        pulseRing.frame = bounds.insetBy(dx: -4, dy: -4)
+        pulseRing.path = UIBezierPath(ovalIn: pulseRing.bounds).cgPath
+        CATransaction.commit()
     }
 }
