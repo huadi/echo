@@ -14,10 +14,11 @@ final class PracticeFlowUITests: XCTestCase {
     }
 
     func testHoldRecordsThenTapPlaysBack() throws {
-        let button = app.buttons.firstMatch
+        let button = app.buttons["pushToTalk.button"]
         XCTAssertTrue(button.waitForExistence(timeout: 10), "the push-to-talk button is the app's only control")
 
         // Idle copy from the design.
+        let talkButtonY = button.frame.minY
         XCTAssertTrue(app.staticTexts["待录"].exists)
         XCTAssertTrue(app.staticTexts["按住下方按钮开始说，录完轻点播放。"].exists)
         XCTAssertEqual(button.label, "按住说话录音，松开完成，录好后轻点播放")
@@ -40,6 +41,7 @@ final class PracticeFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["已录好"].waitForExistence(timeout: 15), "auto-playback should run to the end")
         XCTAssertEqual(button.label, "按住重新录音，轻点播放已有录音")
         XCTAssertTrue(app.staticTexts["播放进度"].exists, "the playback panel appears once a clip exists")
+        XCTAssertEqual(button.frame.minY, talkButtonY, accuracy: 0.5, "the stage keeps its height across states, so nothing jumps")
         XCTAssertTrue(endedHint.exists)
         snapshot("ready")
 
@@ -62,9 +64,38 @@ final class PracticeFlowUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [endedAtFull], timeout: 15), .completed, "the replay should run to the end")
         XCTAssertTrue(app.staticTexts["已录好"].exists)
 
-        // Holding again replaces the clip and plays it back once more.
+        // A→B: mark a start and an end at the playhead, then loop between them.
+        let repeatButton = app.buttons["repeat.button"]
+        XCTAssertTrue(repeatButton.waitForExistence(timeout: 2))
+        scrub(bar, to: 0.1)
+        repeatButton.tap()
+        XCTAssertTrue(hintStarting(with: "已标记起点 A").waitForExistence(timeout: 2))
+        scrub(bar, to: 0.6)
+        repeatButton.tap()
+        XCTAssertTrue(hintStarting(with: "复读区间已就绪").waitForExistence(timeout: 2))
+        repeatButton.tap()
+        XCTAssertTrue(app.staticTexts["正在复读 A→B，轻点 A→B 或说话按钮停止。"].waitForExistence(timeout: 2), "tapping with both points set starts the loop")
+        XCTAssertTrue(app.staticTexts["正在播放"].exists)
+        sleep(2)
+        XCTAssertTrue(app.staticTexts["正在复读 A→B，轻点 A→B 或说话按钮停止。"].exists, "the loop keeps playing past B")
+        repeatButton.tap()
+        XCTAssertTrue(app.staticTexts["已录好"].waitForExistence(timeout: 3), "tapping the button again stops the loop")
+        XCTAssertTrue(hintStarting(with: "已停止复读").waitForExistence(timeout: 2))
+
+        // Holding again replaces the clip, plays it back once more and clears the range.
         button.press(forDuration: 1.5)
         XCTAssertTrue(app.staticTexts["已录好"].waitForExistence(timeout: 10))
+        XCTAssertEqual(repeatButton.label, "在当前位置标记复读起点", "a new clip has no repeat range yet")
+    }
+
+    private func scrub(_ bar: XCUIElement, to fraction: CGFloat) {
+        let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5))
+        let target = bar.coordinate(withNormalizedOffset: CGVector(dx: fraction, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: target)
+    }
+
+    private func hintStarting(with prefix: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
     }
 
     // MARK: Helpers

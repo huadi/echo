@@ -9,6 +9,7 @@ enum Design {
         // Ink — backgrounds and surfaces
         static let ink950 = UIColor(hex: 0x0A1416)        // --ink-950  page background
         static let ink850 = UIColor(hex: 0x101F22)        // --ink-850  stage surface
+        static let ink800 = UIColor(hex: 0x14272B)        // --ink-800  secondary controls
 
         // Paper — foreground text
         static let paper = UIColor(hex: 0xF4F1E8)         // --paper
@@ -56,6 +57,8 @@ enum Design {
         static let holdDelay: TimeInterval = 0.2      // HOLD_MS
         static let minRecordDuration: TimeInterval = 0.3   // MIN_RECORD_MS
         static let maxRecordDuration: TimeInterval = 45    // MAX_RECORD_SECONDS
+        /// Shortest A→B span worth looping.
+        static let minRepeatSpan: TimeInterval = 0.3
     }
 
     enum Motion {
@@ -109,4 +112,6 @@ enum Typography {
     static var button: UIFont { scaled(.systemFont(ofSize: 16, weight: .bold), style: .callout) }
     /// .gesture-legend — 500 / 13
     static var legend: UIFont { scaled(.systemFont(ofSize: 13, weight: .medium), style: .footnote) }
+    /// A→B button — 600 / 15
+    static var repeatButton: UIFont { scaled(.systemFont(ofSize: 15, weight: .semibold), style: .subheadline, cap: 1.3) }
 }

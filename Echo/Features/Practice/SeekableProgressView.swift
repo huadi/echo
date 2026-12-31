@@ -18,11 +18,20 @@ final class SeekableProgressView: UIControl {
     private let track = UIView()
     private let fill = UIView()
     private let knob = UIView()
+    private let repeatSpan = UIView()
+    private let repeatMarkerStart = UIView()
+    private let repeatMarkerEnd = UIView()
     private var fillWidth: NSLayoutConstraint!
+    private var spanLeading: NSLayoutConstraint!
+    private var spanWidth: NSLayoutConstraint!
+    private var markerStartLeading: NSLayoutConstraint!
+    private var markerEndLeading: NSLayoutConstraint!
     private var knobAnimator: UIViewPropertyAnimator?
 
     private(set) var progress: Double = 0
     private(set) var isScrubbing = false
+    private var repeatStart: Double?
+    private var repeatEnd: Double?
 
     init() {
         super.init(frame: .zero)
@@ -44,23 +53,52 @@ final class SeekableProgressView: UIControl {
         knob.transform = CGAffineTransform(scaleX: 0.5, y: 0.5)
         knob.isAccessibilityElement = false
 
-        for view in [track, fill, knob] {
+        // A→B repeat range: a lighter band between the two points plus thin markers.
+        repeatSpan.backgroundColor = Design.Palette.paper.withAlphaComponent(0.35)
+        repeatSpan.isHidden = true
+        for marker in [repeatMarkerStart, repeatMarkerEnd] {
+            marker.backgroundColor = Design.Palette.paperStrong
+            marker.layer.cornerRadius = 1
+            marker.isHidden = true
+            marker.isAccessibilityElement = false
+        }
+
+        for view in [track, fill, knob, repeatSpan, repeatMarkerStart, repeatMarkerEnd] {
             view.translatesAutoresizingMaskIntoConstraints = false
         }
         addSubview(track)
         track.addSubview(fill)
+        track.insertSubview(repeatSpan, belowSubview: fill)
+        track.addSubview(repeatMarkerStart)
+        track.addSubview(repeatMarkerEnd)
         addSubview(knob)
 
         fillWidth = fill.widthAnchor.constraint(equalToConstant: 0)
+        spanLeading = repeatSpan.leadingAnchor.constraint(equalTo: track.leadingAnchor)
+        spanWidth = repeatSpan.widthAnchor.constraint(equalToConstant: 0)
+        markerStartLeading = repeatMarkerStart.leadingAnchor.constraint(equalTo: track.leadingAnchor)
+        markerEndLeading = repeatMarkerEnd.leadingAnchor.constraint(equalTo: track.leadingAnchor)
         NSLayoutConstraint.activate([
             track.topAnchor.constraint(equalTo: topAnchor),
             track.bottomAnchor.constraint(equalTo: bottomAnchor),
             track.leadingAnchor.constraint(equalTo: leadingAnchor),
             track.trailingAnchor.constraint(equalTo: trailingAnchor),
+            repeatSpan.topAnchor.constraint(equalTo: track.topAnchor),
+            repeatSpan.bottomAnchor.constraint(equalTo: track.bottomAnchor),
+            spanLeading,
+            spanWidth,
             fill.topAnchor.constraint(equalTo: track.topAnchor),
             fill.bottomAnchor.constraint(equalTo: track.bottomAnchor),
             fill.leadingAnchor.constraint(equalTo: track.leadingAnchor),
             fillWidth,
+            repeatMarkerStart.topAnchor.constraint(equalTo: track.topAnchor),
+            repeatMarkerStart.bottomAnchor.constraint(equalTo: track.bottomAnchor),
+            repeatMarkerStart.widthAnchor.constraint(equalToConstant: 2),
+            markerStartLeading,
+            repeatMarkerEnd.topAnchor.constraint(equalTo: track.topAnchor),
+            repeatMarkerEnd.bottomAnchor.constraint(equalTo: track.bottomAnchor),
+            repeatMarkerEnd.widthAnchor.constraint(equalToConstant: 2),
+            markerEndLeading,
             knob.centerXAnchor.constraint(equalTo: fill.trailingAnchor),
             knob.centerYAnchor.constraint(equalTo: track.centerYAnchor),
             knob.widthAnchor.constraint(equalToConstant: 14),
@@ -77,6 +115,17 @@ final class SeekableProgressView: UIControl {
     func setProgress(_ progress: Double) {
         self.progress = min(1, max(0, progress))
         applyProgress()
+    }
+
+    /// Shows the A→B repeat range as a band between the two points; `nil` clears it.
+    func setRepeatRange(start: Double?, end: Double?) {
+        repeatStart = start
+        repeatEnd = end
+        let visible = start != nil && end != nil
+        repeatSpan.isHidden = !visible
+        repeatMarkerStart.isHidden = start == nil
+        repeatMarkerEnd.isHidden = end == nil
+        applyRepeatRange()
     }
 
     func isPointInExpandedHitArea(_ point: CGPoint) -> Bool {
@@ -146,14 +195,30 @@ final class SeekableProgressView: UIControl {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        // The track spans the control, so a resize (rotation, Dynamic Type) rescales the fill.
+        // The track spans the control, so a resize (rotation, Dynamic Type) rescales
+        // everything. Only constants are touched here — no nested layout pass.
         fillWidth.constant = bounds.width * CGFloat(progress)
+        applyRepeatRange()
     }
 
     private func applyProgress() {
         fillWidth.constant = bounds.width * CGFloat(progress)
         setNeedsLayout()
         layoutIfNeeded()
+    }
+
+    private func applyRepeatRange() {
+        let width = bounds.width
+        if let start = repeatStart {
+            markerStartLeading.constant = width * CGFloat(start) - 1
+        }
+        if let end = repeatEnd {
+            markerEndLeading.constant = width * CGFloat(end) - 1
+        }
+        if let start = repeatStart, let end = repeatEnd {
+            spanLeading.constant = width * CGFloat(start)
+            spanWidth.constant = width * CGFloat(end - start)
+        }
     }
 
     private func setKnobVisible(_ visible: Bool) {

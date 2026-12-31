@@ -17,6 +17,7 @@ final class PracticeViewController: UIViewController {
     private let hintLabel = UILabel()
     private let halo = HaloView()
     private let pushToTalkButton = PushToTalkButton()
+    private let repeatButton = RepeatButton()
 
     // MARK: - Audio
 
@@ -37,6 +38,11 @@ final class PracticeViewController: UIViewController {
 
     private var holdActive = false
     private var wasPlayingOnPress = false
+    /// A→B repeat range (seconds into the clip) and whether it is looping right now.
+    private var repeatStart: TimeInterval?
+    private var repeatEnd: TimeInterval?
+    private var isRepeating = false
+    private var repeatHint: String?
     private var attemptID = 0
     private var recordingStartedAt: TimeInterval = 0
     private var pendingDuration: TimeInterval = 0
@@ -63,6 +69,7 @@ final class PracticeViewController: UIViewController {
         stageView.onSeek = { [weak self] ratio in
             self?.seek(toRatio: ratio)
         }
+        repeatButton.addTarget(self, action: #selector(repeatButtonTapped), for: .touchUpInside)
         pushToTalkButton.onPressBegan = { [weak self] in self?.pressBegan() }
         pushToTalkButton.onHold = { [weak self] in self?.holdDelayElapsed() }
         pushToTalkButton.onRelease = { [weak self] in self?.pressReleased() }
@@ -149,9 +156,14 @@ final class PracticeViewController: UIViewController {
         let legend = makeLegend()
         legend.translatesAutoresizingMaskIntoConstraints = false
 
+        // A→B repeat button, to the right of the push-to-talk button without moving it.
+        repeatButton.translatesAutoresizingMaskIntoConstraints = false
+        let repeatSize = RepeatButton.fittingSize
+
         let deck = UIView()
         deck.translatesAutoresizingMaskIntoConstraints = false
         deck.addSubview(orbit)
+        deck.addSubview(repeatButton)
         deck.addSubview(legend)
 
         [topBar, practice, deck].forEach(app.addSubview)
@@ -199,6 +211,13 @@ final class PracticeViewController: UIViewController {
             pushToTalkButton.centerYAnchor.constraint(equalTo: orbit.centerYAnchor),
             pushToTalkButton.widthAnchor.constraint(equalToConstant: buttonDiameter),
             pushToTalkButton.heightAnchor.constraint(equalToConstant: buttonDiameter),
+
+            // Narrow phones shrink the button rather than pushing the talk button aside.
+            repeatButton.leadingAnchor.constraint(equalTo: orbit.trailingAnchor, constant: 6),
+            repeatButton.centerYAnchor.constraint(equalTo: pushToTalkButton.centerYAnchor),
+            repeatButton.widthAnchor.constraint(equalToConstant: repeatSize.width).withPriority(.init(998)),
+            repeatButton.heightAnchor.constraint(equalToConstant: repeatSize.height),
+            repeatButton.trailingAnchor.constraint(lessThanOrEqualTo: deck.trailingAnchor),
         ])
     }
 
@@ -243,9 +262,17 @@ final class PracticeViewController: UIViewController {
             state: state,
             statusText: statusText,
             timerText: currentTimerText,
-            showsTimer: !state.hidesTimer,
-            showsPlayback: state.showsPlaybackPanel
+            playbackActive: hasRecording && state.showsPlaybackPanel
         ))
+        repeatButton.configure(repeatButtonMode)
+        // While a new clip is being recorded the previous one's range is not on show.
+        let clipIsOnShow = hasRecording && state != .recording && state != .stopping
+        stageView.setRepeatRange(
+            start: clipIsOnShow ? repeatStart : nil,
+            end: clipIsOnShow ? repeatEnd : nil,
+            total: recordedDuration,
+            active: isRepeating
+        )
         hintLabel.style(currentHint, font: Typography.hint, color: state.hintColor)
         pushToTalkButton.configure(for: state)
         halo.update(for: state)
@@ -275,7 +302,13 @@ final class PracticeViewController: UIViewController {
             return errorMessage.isEmpty ? "录音没有成功，请按住按钮再试一次。" : errorMessage
         }
         if state == .idle { return notice.isEmpty ? PracticeState.idleHint : notice }
-        if state == .ready { return notice.isEmpty ? PracticeState.readyHint : notice }
+        if state == .ready {
+            if !notice.isEmpty { return notice }
+            return repeatHint ?? PracticeState.readyHint
+        }
+        if state == .playing && isRepeating {
+            return "正在复读 A→B，轻点 A→B 或说话按钮停止。"
+        }
         if state == .arming {
             return hasRecording ? PracticeState.armingHintWithRecording : PracticeState.armingHint
         }
@@ -288,13 +321,24 @@ final class PracticeViewController: UIViewController {
             return DurationFormat.string(from: min(Design.Metric.maxRecordDuration, CACurrentMediaTime() - recordingStartedAt))
         case .stopping:
             return DurationFormat.string(from: pendingDuration)
-        case .ready, .playing:
-            return DurationFormat.string(from: recordedDuration)
-        case .error:
-            return hasRecording ? DurationFormat.string(from: recordedDuration) : "00:00.000"
-        case .idle, .arming, .starting:
-            return "00:00.000"
+        case .ready, .playing, .error, .idle, .arming, .starting:
+            return hasRecording ? playbackReadout : "00:00.000"
         }
+    }
+
+    /// `current / total` — the one time readout, shared by paused and playing states.
+    private var playbackReadout: String {
+        let total = recordedDuration
+        let current = min(currentPlaybackPosition(), total)
+        return "\(DurationFormat.string(from: current)) / \(DurationFormat.string(from: total))"
+    }
+
+    private var repeatButtonMode: RepeatButton.Mode {
+        guard hasRecording else { return .disabled }
+        if isRepeating { return .repeating }
+        if repeatStart != nil && repeatEnd != nil { return .ready }
+        if repeatStart != nil { return .startSet }
+        return .empty
     }
 
     private func restoreWave() {
@@ -310,6 +354,7 @@ final class PracticeViewController: UIViewController {
         let total = max(recordedDuration, 0.001)
         let current = min(currentPlaybackPosition(), total)
         let ratio = current / total
+        stageView.setTimerText("\(DurationFormat.string(from: current)) / \(DurationFormat.string(from: total))")
         stageView.setPlayback(current: current, total: total, progress: ratio)
         stageView.waveform.setPlayhead(ratio)
     }
@@ -449,6 +494,8 @@ final class PracticeViewController: UIViewController {
 
         recordingStartedAt = CACurrentMediaTime()
         stageView.waveform.resetLive()
+        // The previous clip's progress is not on show while recording a new one.
+        stageView.resetPlayback(total: 0)
         setState(.recording)
         startTick()
         Haptics.recordingStarted()
@@ -504,6 +551,7 @@ final class PracticeViewController: UIViewController {
         if let previous = recordedURL, previous != url {
             try? FileManager.default.removeItem(at: previous)
         }
+        clearRepeatRange()
         recordedURL = url
         recordedDuration = max(Design.Metric.minRecordDuration, duration)
         hasRecording = true
@@ -541,6 +589,7 @@ final class PracticeViewController: UIViewController {
         if let url = recordedURL {
             try? FileManager.default.removeItem(at: url)
         }
+        clearRepeatRange()
         recordedURL = nil
         hasRecording = false
         recordedDuration = 0
@@ -554,6 +603,71 @@ final class PracticeViewController: UIViewController {
         errorStatus = status
         notice = ""
         setState(.error)
+    }
+
+    // MARK: - A→B repeat
+
+    /// Mark start → mark end → start looping → stop. The playhead (e.g. after scrubbing)
+    /// is wherever the next point is taken from; an end before the start is swapped.
+    @objc private func repeatButtonTapped() {
+        guard hasRecording else { return }
+        let position = currentPlaybackPosition()
+
+        if isRepeating {
+            stopPlayback(rewind: false)
+            setState(.ready)
+            return
+        }
+
+        guard let start = repeatStart else {
+            repeatStart = position
+            repeatEnd = nil
+            repeatHint = "已标记起点 A（\(DurationFormat.short(from: position))）。拖动进度条到终点位置，再点一次 A→B。"
+            notice = ""
+            render()
+            return
+        }
+
+        guard repeatEnd == nil else {
+            startRepeatPlayback()
+            return
+        }
+
+        let end = position
+        guard abs(end - start) >= Design.Metric.minRepeatSpan else {
+            repeatHint = "起点和终点太近了。拖动进度条到终点位置，再点一次 A→B。"
+            notice = ""
+            render()
+            return
+        }
+        if end < start {
+            repeatStart = end
+            repeatEnd = start
+        } else {
+            repeatEnd = end
+        }
+        let from = repeatStart ?? 0
+        let to = repeatEnd ?? 0
+        repeatHint = "复读区间已就绪：A \(DurationFormat.short(from: from)) → B \(DurationFormat.short(from: to))。点 A→B 开始复读。"
+        notice = ""
+        render()
+    }
+
+    private func startRepeatPlayback() {
+        guard let start = repeatStart else { return }
+        isRepeating = true
+        if state == .playing {
+            player.currentTime = start
+        } else {
+            playRecording()
+        }
+    }
+
+    private func clearRepeatRange() {
+        repeatStart = nil
+        repeatEnd = nil
+        isRepeating = false
+        repeatHint = nil
     }
 
     // MARK: - Playback
@@ -610,6 +724,12 @@ final class PracticeViewController: UIViewController {
 
     private func playbackFinished(successfully: Bool) {
         guard state == .playing else { return }
+        if isRepeating, let start = repeatStart {
+            // The range ran to the end of the clip: loop back to A and keep going.
+            player.currentTime = start
+            if (try? player.play()) != nil { return }
+            isRepeating = false
+        }
         stopTick()
         // AVAudioPlayer rewinds to 0 on its own once finished; park it at the end so the bar
         // shows where playback stopped, and the next tap restarts (see `isAtEnd`).
@@ -629,6 +749,10 @@ final class PracticeViewController: UIViewController {
         player.pause()
         stopTick()
         guard state == .playing else { return }
+        if isRepeating {
+            isRepeating = false
+            repeatHint = "已停止复读。点 A→B 再听一遍，按住说话重新录。"
+        }
         if rewind {
             player.reset()
             stageView.resetPlayback(total: recordedDuration)
@@ -666,14 +790,19 @@ final class PracticeViewController: UIViewController {
 
         case .playing:
             let total = max(recordedDuration, 0.001)
-            let current = currentPlaybackPosition()
-            if current >= total {
+            var current = currentPlaybackPosition()
+            if isRepeating, let end = repeatEnd, let start = repeatStart, current >= end {
+                // A→B: the moment B is reached, jump back to A.
+                player.currentTime = start
+                current = start
+            } else if current >= total {
                 playbackFinished(successfully: true)
                 return
             }
             guard !stageView.isScrubbing else { return }
             let progress = current / total
-                stageView.setPlayback(current: min(current, total), total: total, progress: progress)
+            stageView.setTimerText("\(DurationFormat.string(from: current)) / \(DurationFormat.string(from: total))")
+            stageView.setPlayback(current: min(current, total), total: total, progress: progress)
             stageView.waveform.setPlayhead(progress)
 
         case .idle, .arming, .starting, .stopping, .ready, .error:
@@ -787,7 +916,7 @@ private extension NSLayoutConstraint {
 ///
 ///     xcrun simctl launch <device> app.echo.ios -echo-preview recording
 ///
-/// States: `idle` (default), `recording`, `ready`, `playing`, `error`.
+/// States: `idle` (default), `recording`, `ready`, `playing`, `repeat`, `error`.
 extension PracticeViewController {
     private static let previewArgument = "-echo-preview"
 
@@ -810,6 +939,13 @@ extension PracticeViewController {
 
         case "ready":
             seedPreviewRecording(duration: 2.4)
+            setState(.ready)
+
+        case "repeat":
+            seedPreviewRecording(duration: 6)
+            repeatStart = 1.2
+            repeatEnd = 3.6
+            repeatHint = "复读区间已就绪：A \(DurationFormat.short(from: 1.2)) → B \(DurationFormat.short(from: 3.6))。点 A→B 开始复读。"
             setState(.ready)
 
         case "playing":

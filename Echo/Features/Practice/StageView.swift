@@ -1,14 +1,19 @@
 import UIKit
 
-/// `.stage` — the status card: status chip + timer on top, the wave, and (once there is
-/// a recording) a playback panel with a progress bar.
+/// `.stage` — the status card: status chip + timer on top, the wave, and the playback
+/// panel (progress bar) underneath.
+///
+/// The card keeps the same height in every state: the playback panel always occupies its
+/// space and only dims when there is nothing to play, and the timer stays top-right as the
+/// single time readout. Switching between recording and playback therefore never moves the
+/// layout.
 final class StageView: UIView {
     struct Model {
         let state: PracticeState
         let statusText: String
         let timerText: String
-        let showsTimer: Bool
-        let showsPlayback: Bool
+        /// A clip exists and the playback panel is live.
+        let playbackActive: Bool
     }
 
     let waveform = WaveformView()
@@ -21,12 +26,16 @@ final class StageView: UIView {
 
     private let playbackPanel = UIView()
     private let playbackLabel = UILabel()
-    private let playbackTimeLabel = UILabel()
-    private let progressBar = SeekableProgressView()
-    private var panelIsShown = false
+    private let repeatRangeLabel = UILabel()
+    let progressBar = SeekableProgressView()
+    private var panelIsActive = false
+
+    /// Dimmed panel when there is nothing to play.
+    private static let inactivePanelAlpha: CGFloat = 0.45
 
     init() {
         super.init(frame: .zero)
+        isAccessibilityElement = false
         backgroundColor = Design.Palette.ink850
         layer.cornerRadius = Design.Metric.stageCornerRadius
         layer.cornerCurve = .continuous
@@ -46,9 +55,8 @@ final class StageView: UIView {
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Design.Metric.stagePaddingHorizontal),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Design.Metric.stagePaddingHorizontal),
             waveform.heightAnchor.constraint(equalToConstant: Design.Metric.waveHeight),
-            waveform.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
-        playbackPanel.isHidden = true
+        setPlaybackPanelActive(false, animated: false)
     }
 
     @available(*, unavailable)
@@ -71,6 +79,7 @@ final class StageView: UIView {
         statusLabel.style(PracticeState.idle.statusText, font: Typography.status, color: Design.Palette.paperDim, kernInEm: 0.02)
         timerLabel.style("00:00.000", font: Typography.timer, color: Design.Palette.paperDim)
         timerLabel.textAlignment = .right
+        timerLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         timerLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let chip = UIStackView(arrangedSubviews: [statusDot, statusLabel])
@@ -94,18 +103,17 @@ final class StageView: UIView {
 
     private func buildPlaybackPanel() {
         playbackLabel.style("播放进度", font: Typography.playbackLabel, color: Design.Palette.paperMuted, kernInEm: 0.02)
-        playbackTimeLabel.textAlignment = .right
-        playbackTimeLabel.setContentHuggingPriority(.required, for: .horizontal)
-        playbackTimeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        repeatRangeLabel.textAlignment = .right
+        repeatRangeLabel.setContentHuggingPriority(.required, for: .horizontal)
+        repeatRangeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        repeatRangeLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        let meta = UIStackView(arrangedSubviews: [playbackLabel, playbackTimeLabel])
+        let meta = UIStackView(arrangedSubviews: [playbackLabel, repeatRangeLabel])
         meta.axis = .horizontal
         meta.alignment = .lastBaseline
         meta.distribution = .equalSpacing
         meta.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([meta.heightAnchor.constraint(equalToConstant: 20)])
-
-        progressBar.translatesAutoresizingMaskIntoConstraints = false
 
         let panelStack = UIStackView(arrangedSubviews: [meta, progressBar])
         panelStack.axis = .vertical
@@ -123,21 +131,21 @@ final class StageView: UIView {
 
     /// The 8pt bar is thin; treat the 8pt of empty space above and below it as part of the
     /// scrubber so it is an easy target without changing the design's spacing.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        pulseRing.frame = statusDot.bounds.insetBy(dx: -4, dy: -4)
+        pulseRing.path = UIBezierPath(ovalIn: pulseRing.bounds).cgPath
+    }
+
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let hit = super.hitTest(point, with: event)
-        if hit !== progressBar, !playbackPanel.isHidden {
+        if hit !== progressBar, panelIsActive {
             let local = progressBar.convert(point, from: self)
             if progressBar.isPointInExpandedHitArea(local) {
                 return progressBar
             }
         }
         return hit
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        pulseRing.frame = statusDot.bounds.insetBy(dx: -4, dy: -4)
-        pulseRing.path = UIBezierPath(ovalIn: pulseRing.bounds).cgPath
     }
 
     // MARK: Updates
@@ -155,7 +163,6 @@ final class StageView: UIView {
         statusLabel.style(model.statusText, font: Typography.status, color: Design.Palette.paperDim, kernInEm: 0.02)
         UIViewPropertyAnimator.easeOut(duration: Design.Motion.base) {
             self.statusDot.backgroundColor = model.state.statusDotColor
-            self.timerLabel.alpha = model.showsTimer ? 1 : 0
         }.startAnimation()
         animateLayer(Design.Motion.base) {
             layer.borderColor = model.state.stageBorderColor.cgColor
@@ -165,10 +172,10 @@ final class StageView: UIView {
         setTimerText(model.timerText)
         waveform.setTint(model.state.waveTint, opacity: model.state.waveOpacity)
         waveform.setBreathing(model.state.waveBreathes)
-        setPlaybackPanelShown(model.showsPlayback)
+        setPlaybackPanelActive(model.playbackActive, animated: true)
     }
 
-    /// Hot path while recording — plain text update, no state churn.
+    /// Timer readout top-right — the single place time is shown.
     func setTimerText(_ text: String) {
         guard timerLabel.attributedText?.string != text else { return }
         timerLabel.style(text, font: Typography.timer, color: Design.Palette.paperDim)
@@ -176,16 +183,8 @@ final class StageView: UIView {
 
     /// Hot path while playing.
     func setPlayback(current: TimeInterval, total: TimeInterval, progress: Double) {
-        let currentText = DurationFormat.string(from: current)
-        let totalText = DurationFormat.string(from: total)
-        let time = NSMutableAttributedString(
-            attributedString: .styled(currentText, font: Typography.playbackCurrent, color: Design.Palette.paperStrong)
-        )
-        time.append(.styled(" / ", font: Typography.playbackTotal, color: Design.Palette.paperMuted))
-        time.append(.styled(totalText, font: Typography.playbackTotal, color: Design.Palette.paperMuted))
-        playbackTimeLabel.attributedText = time
         progressBar.setProgress(progress)
-        progressBar.accessibilityValue = "\(currentText) / \(totalText)"
+        progressBar.accessibilityValue = "\(DurationFormat.string(from: current)) / \(DurationFormat.string(from: total))"
         progressBar.accessibilityStep = total > 0 ? min(1, 5 / total) : 0.1
     }
 
@@ -194,22 +193,39 @@ final class StageView: UIView {
         setPlayback(current: 0, total: total, progress: 0)
     }
 
+    /// Shows the A→B range next to the caption and marks it on the bar; `nil` clears it.
+    func setRepeatRange(start: TimeInterval?, end: TimeInterval?, total: TimeInterval, active: Bool) {
+        let length = max(total, 0.001)
+        progressBar.setRepeatRange(
+            start: start.map { $0 / length },
+            end: end.map { $0 / length }
+        )
+        var text = ""
+        switch (start, end) {
+        case let (start?, end?):
+            text = "A \(DurationFormat.short(from: start)) → B \(DurationFormat.short(from: end))"
+        case let (start?, nil):
+            text = "A \(DurationFormat.short(from: start)) → B …"
+        default:
+            text = ""
+        }
+        repeatRangeLabel.style(text, font: Typography.playbackTotal,
+                               color: active ? Design.Palette.lime : Design.Palette.paperMuted)
+    }
+
     // MARK: Private
 
-    private func setPlaybackPanelShown(_ shown: Bool) {
-        guard shown != panelIsShown else { return }
-        panelIsShown = shown
-        if shown {
-            // `@keyframes playback-in` — 180 ms fade + 4 pt slide.
-            playbackPanel.isHidden = false
-            playbackPanel.alpha = 0
-            playbackPanel.transform = CGAffineTransform(translationX: 0, y: 4)
-            UIViewPropertyAnimator.easeOut(duration: 0.18) {
-                self.playbackPanel.alpha = 1
-                self.playbackPanel.transform = .identity
-            }.startAnimation()
+    private func setPlaybackPanelActive(_ active: Bool, animated: Bool) {
+        guard active != panelIsActive || !animated else { return }
+        panelIsActive = active
+        playbackPanel.isUserInteractionEnabled = active
+        let changes = {
+            self.playbackPanel.alpha = active ? 1 : Self.inactivePanelAlpha
+        }
+        if animated {
+            UIViewPropertyAnimator.easeOut(duration: Design.Motion.base, animations: changes).startAnimation()
         } else {
-            playbackPanel.isHidden = true
+            changes()
         }
     }
 

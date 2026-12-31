@@ -27,6 +27,7 @@ final class PushToTalkButton: UIControl {
         super.init(frame: frame)
         isAccessibilityElement = true
         accessibilityTraits = .button
+        accessibilityIdentifier = "pushToTalk.button"
         backgroundColor = Design.Palette.lime
         layer.cornerRadius = Design.Metric.buttonDiameter / 2
         layer.cornerCurve = .continuous
