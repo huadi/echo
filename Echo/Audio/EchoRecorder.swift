@@ -4,10 +4,19 @@ import AVFoundation
 ///
 /// The prototype's `MediaRecorder` is replaced by a native recorder with metering
 /// enabled, which lets the waveform show the real microphone level while recording.
+/// Building the recorder (`prepare(at:)`) is deliberately a static, nonisolated step
+/// so it can run off the main thread; this main-actor wrapper only adopts the result.
 @MainActor
 final class EchoRecorder {
     enum RecorderError: Error {
         case startFailed
+    }
+
+    /// Carries a recorder from the preparing thread to the main actor. `AVAudioRecorder`
+    /// only became `Sendable` in iOS 26; it is created on one thread and used on another,
+    /// never concurrently, so the unchecked conformance is safe.
+    struct Prepared: @unchecked Sendable {
+        let recorder: AVAudioRecorder
     }
 
     private var recorder: AVAudioRecorder?
@@ -17,22 +26,22 @@ final class EchoRecorder {
 
     /// Where the app keeps its clips; iOS purges `tmp` for us, and `purgeRecordings()`
     /// clears the folder on launch so nothing accumulates between sessions.
-    static var recordingsDirectory: URL {
+    nonisolated static var recordingsDirectory: URL {
         FileManager.default.temporaryDirectory.appending(path: "Recordings", directoryHint: .isDirectory)
     }
 
-    static func makeRecordingURL() -> URL {
+    nonisolated static func makeRecordingURL() -> URL {
         recordingsDirectory.appending(path: "echo-\(UUID().uuidString).m4a")
     }
 
-    static func purgeRecordings() {
+    nonisolated static func purgeRecordings() {
         try? FileManager.default.removeItem(at: recordingsDirectory)
     }
 
-    var isRecording: Bool { recorder?.isRecording ?? false }
-
-    /// Activates the audio session and starts a new recording at `url`.
-    func start(at url: URL) throws {
+    /// Activates the audio session and builds a recorder that is ready to record.
+    /// The first call is slow (route configuration, encoder and audio-unit start-up),
+    /// so it is meant for a background thread.
+    nonisolated static func prepare(at url: URL) throws -> Prepared {
         let settings: [String: Any] = [
             AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
             AVSampleRateKey: 44_100.0,
@@ -40,19 +49,26 @@ final class EchoRecorder {
             AVEncoderBitRateKey: 96_000,
             AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
         ]
-
         try FileManager.default.createDirectory(
-            at: Self.recordingsDirectory,
+            at: recordingsDirectory,
             withIntermediateDirectories: true
         )
-        try AudioSessionController.shared.activate()
+        try AudioSessionController.activate()
 
         let recorder = try AVAudioRecorder(url: url, settings: settings)
         recorder.isMeteringEnabled = true
-        guard recorder.prepareToRecord(), recorder.record() else {
+        guard recorder.prepareToRecord() else {
             throw RecorderError.startFailed
         }
-        self.recorder = recorder
+        return Prepared(recorder: recorder)
+    }
+
+    /// Takes ownership of a prepared recorder and starts writing `url`.
+    func start(with prepared: Prepared, at url: URL) throws {
+        guard prepared.recorder.record() else {
+            throw RecorderError.startFailed
+        }
+        recorder = prepared.recorder
         self.url = url
     }
 

@@ -394,6 +394,7 @@ final class PracticeViewController: UIViewController {
         notice = ""
         errorMessage = ""
         errorStatus = ""
+        Haptics.prepareForRecording()
         setState(.arming)
     }
 
@@ -492,12 +493,33 @@ final class PracticeViewController: UIViewController {
         }
         guard attempt == attemptID, holdActive, state == .starting else { return }
 
+        // Session activation and recorder set-up block for a few hundred milliseconds the
+        // first time (route configuration, encoder and audio-unit start-up). Keep that
+        // off the main thread so the UI stays fluid while it shows "连接麦克风".
         let url = EchoRecorder.makeRecordingURL()
-        do {
-            try recorder.start(at: url)
-        } catch {
+        let prepared: Result<EchoRecorder.Prepared, Error> = await Task.detached(priority: .userInitiated) {
+            do {
+                return .success(try EchoRecorder.prepare(at: url))
+            } catch {
+                return .failure(error)
+            }
+        }.value
+
+        guard attempt == attemptID, holdActive, state == .starting else {
             try? FileManager.default.removeItem(at: url)
-            guard attempt == attemptID else { return }
+            return
+        }
+        switch prepared {
+        case .success(let ready):
+            do {
+                try recorder.start(with: ready, at: url)
+            } catch {
+                try? FileManager.default.removeItem(at: url)
+                setError("录音没有启动，请检查麦克风权限后再按住按钮重试。")
+                return
+            }
+        case .failure:
+            try? FileManager.default.removeItem(at: url)
             setError("录音没有启动，请检查麦克风权限后再按住按钮重试。")
             return
         }

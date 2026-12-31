@@ -38,7 +38,7 @@ final class EchoPlayer: NSObject, AVAudioPlayerDelegate {
     }
 
     func play() throws {
-        try AudioSessionController.shared.activate()
+        try AudioSessionController.activate()
         guard let player, player.play() else { throw PlayerError.playbackFailed }
     }
 

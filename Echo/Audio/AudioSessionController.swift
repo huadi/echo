@@ -1,6 +1,10 @@
 import AVFoundation
 
 /// Owns the shared `AVAudioSession` and the microphone permission flow.
+///
+/// Session activation is a `nonisolated` static function: it blocks for a noticeable
+/// time the first time (route configuration through `mediaserverd`) and must run off
+/// the main thread. `AVAudioSession` itself is thread-safe.
 @MainActor
 final class AudioSessionController {
     static let shared = AudioSessionController()
@@ -9,9 +13,6 @@ final class AudioSessionController {
         case permissionDenied
         case activationFailed
     }
-
-    private let session = AVAudioSession.sharedInstance()
-    private var isConfigured = false
 
     private init() {}
 
@@ -31,13 +32,12 @@ final class AudioSessionController {
     }
 
     /// Record and play back through the speaker by default, so the learner can hear
-    /// themselves without headphones; Bluetooth headsets stay available.
-    func activate() throws {
+    /// themselves without headphones; Bluetooth headsets stay available. Calling this
+    /// on every start is fine — after the first time it is a cheap no-op.
+    nonisolated static func activate() throws {
+        let session = AVAudioSession.sharedInstance()
         do {
-            if !isConfigured {
-                try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
-                isConfigured = true
-            }
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
             try session.setActive(true, options: [])
         } catch {
             throw SessionError.activationFailed
