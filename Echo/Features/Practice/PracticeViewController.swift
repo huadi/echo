@@ -43,6 +43,9 @@ final class PracticeViewController: UIViewController {
     private var repeatEnd: TimeInterval?
     private var isRepeating = false
     private var repeatHint: String?
+    /// Marks A or B while playing: the confirmation is shown briefly, then the playing hint returns.
+    private var repeatFeedbackUntil: TimeInterval = 0
+    private var repeatFeedbackTimer: Timer?
     private var attemptID = 0
     private var recordingStartedAt: TimeInterval = 0
     private var pendingDuration: TimeInterval = 0
@@ -70,6 +73,10 @@ final class PracticeViewController: UIViewController {
             self?.seek(toRatio: ratio)
         }
         repeatButton.addTarget(self, action: #selector(repeatButtonTapped), for: .touchUpInside)
+        // Holding the button clears the range (the recognizer cancels the tap for us).
+        let clearPress = UILongPressGestureRecognizer(target: self, action: #selector(repeatButtonLongPressed(_:)))
+        clearPress.minimumPressDuration = 0.6
+        repeatButton.addGestureRecognizer(clearPress)
         pushToTalkButton.onPressBegan = { [weak self] in self?.pressBegan() }
         pushToTalkButton.onHold = { [weak self] in self?.holdDelayElapsed() }
         pushToTalkButton.onRelease = { [weak self] in self?.pressReleased() }
@@ -308,6 +315,9 @@ final class PracticeViewController: UIViewController {
         }
         if state == .playing && isRepeating {
             return "正在复读 A→B，轻点 A→B 或说话按钮停止。"
+        }
+        if state == .playing, CACurrentMediaTime() < repeatFeedbackUntil, let repeatHint {
+            return repeatHint
         }
         if state == .arming {
             return hasRecording ? PracticeState.armingHintWithRecording : PracticeState.armingHint
@@ -619,12 +629,15 @@ final class PracticeViewController: UIViewController {
             return
         }
 
+        let playing = state == .playing
         guard let start = repeatStart else {
             repeatStart = position
             repeatEnd = nil
-            repeatHint = "已标记起点 A（\(DurationFormat.short(from: position))）。拖动进度条到终点位置，再点一次 A→B。"
+            repeatHint = playing
+                ? "已标记起点 A（\(DurationFormat.short(from: position))）。播到终点时再点一次 A→B，立即开始复读。"
+                : "已标记起点 A（\(DurationFormat.short(from: position))）。拖动进度条到终点位置，再点一次 A→B。"
             notice = ""
-            render()
+            showRepeatFeedback(playing)
             return
         }
 
@@ -635,9 +648,11 @@ final class PracticeViewController: UIViewController {
 
         let end = position
         guard abs(end - start) >= Design.Metric.minRepeatSpan else {
-            repeatHint = "起点和终点太近了。拖动进度条到终点位置，再点一次 A→B。"
+            repeatHint = playing
+                ? "起点和终点太近了。再播一小段后点一次 A→B 设终点。"
+                : "起点和终点太近了。拖动进度条到终点位置，再点一次 A→B。"
             notice = ""
-            render()
+            showRepeatFeedback(playing)
             return
         }
         if end < start {
@@ -646,11 +661,52 @@ final class PracticeViewController: UIViewController {
         } else {
             repeatEnd = end
         }
+        notice = ""
+        if playing {
+            // The clip is already rolling: marking B starts the loop right away.
+            startRepeatPlayback()
+            return
+        }
         let from = repeatStart ?? 0
         let to = repeatEnd ?? 0
         repeatHint = "复读区间已就绪：A \(DurationFormat.short(from: from)) → B \(DurationFormat.short(from: to))。点 A→B 开始复读。"
-        notice = ""
         render()
+    }
+
+    /// While playing, the stage hint normally describes playback; show the A→B
+    /// confirmation for a moment instead, then put the playing hint back.
+    private func showRepeatFeedback(_ transient: Bool) {
+        guard transient else {
+            render()
+            return
+        }
+        repeatFeedbackUntil = CACurrentMediaTime() + 2.5
+        render()
+        repeatFeedbackTimer?.invalidate()
+        let timer = Timer(timeInterval: 2.5, target: self, selector: #selector(repeatFeedbackExpired), userInfo: nil, repeats: false)
+        RunLoop.main.add(timer, forMode: .common)
+        repeatFeedbackTimer = timer
+    }
+
+    @objc private func repeatFeedbackExpired() {
+        repeatFeedbackTimer = nil
+        repeatFeedbackUntil = 0
+        if state == .playing, !isRepeating {
+            render()
+        }
+    }
+
+    @objc private func repeatButtonLongPressed(_ gesture: UILongPressGestureRecognizer) {
+        guard gesture.state == .began, hasRecording else { return }
+        let wasLooping = isRepeating
+        clearRepeatRange()
+        if wasLooping {
+            stopPlayback(rewind: false)
+            setState(.ready)
+        } else {
+            notice = "已清除复读区间。"
+            render()
+        }
     }
 
     private func startRepeatPlayback() {
@@ -658,6 +714,9 @@ final class PracticeViewController: UIViewController {
         isRepeating = true
         if state == .playing {
             player.currentTime = start
+            // Already playing: nothing changes state, so refresh the hint and button here.
+            repeatFeedbackUntil = 0
+            render()
         } else {
             playRecording()
         }
@@ -751,7 +810,7 @@ final class PracticeViewController: UIViewController {
         guard state == .playing else { return }
         if isRepeating {
             isRepeating = false
-            repeatHint = "已停止复读。点 A→B 再听一遍，按住说话重新录。"
+            repeatHint = "已停止复读。点 A→B 再听一遍，长按 A→B 清除区间，按住说话重新录。"
         }
         if rewind {
             player.reset()

@@ -44,6 +44,7 @@ final class RepeatButton: UIButton {
         isAccessibilityElement = true
         accessibilityTraits = .button
         accessibilityIdentifier = "repeat.button"
+        accessibilityHint = "点按标记起点、终点或开始复读；长按清除区间"
         layer.cornerRadius = Constants.size.height / 2
         layer.cornerCurve = .continuous
         layer.borderWidth = 1

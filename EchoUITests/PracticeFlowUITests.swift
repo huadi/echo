@@ -82,6 +82,26 @@ final class PracticeFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["已录好"].waitForExistence(timeout: 3), "tapping the button again stops the loop")
         XCTAssertTrue(hintStarting(with: "已停止复读").waitForExistence(timeout: 2))
 
+        // Holding the button down clears the range.
+        repeatButton.press(forDuration: 1)
+        XCTAssertEqual(repeatButton.label, "在当前位置标记复读起点", "a long press clears the range")
+
+        // A→B also works while playing, and marking the end starts the loop right away.
+        // A longer clip leaves room for the automation's latency while audio is rolling.
+        button.press(forDuration: 6)
+        XCTAssertTrue(app.staticTexts["已录好"].waitForExistence(timeout: 15))
+        scrub(bar, to: 0.05)
+        button.tap()
+        XCTAssertTrue(app.staticTexts["正在播放"].waitForExistence(timeout: 3))
+        repeatButton.tap()
+        XCTAssertTrue(hintStarting(with: "A 00:").waitForExistence(timeout: 3), "the start is marked at the playhead")
+        sleep(1)
+        repeatButton.tap()
+        XCTAssertTrue(app.staticTexts["正在复读 A→B，轻点 A→B 或说话按钮停止。"].waitForExistence(timeout: 3), "marking the end while playing starts the loop")
+        button.tap()
+        XCTAssertTrue(app.staticTexts["已录好"].waitForExistence(timeout: 3), "the talk button stops the loop")
+        XCTAssertTrue(hintStarting(with: "已停止复读").waitForExistence(timeout: 2))
+
         // Holding again replaces the clip, plays it back once more and clears the range.
         button.press(forDuration: 1.5)
         XCTAssertTrue(app.staticTexts["已录好"].waitForExistence(timeout: 10))
