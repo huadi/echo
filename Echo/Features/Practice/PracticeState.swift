@@ -21,10 +21,11 @@ enum PracticeState: CaseIterable {
     var statusText: String {
         switch self {
         case .idle: return "待录"
-        case .arming: return "继续按住"
-        case .starting: return "连接麦克风"
-        case .recording: return "正在录音"
-        case .stopping: return "保存中"
+        // Opening the microphone and saving the clip are brief technical phases; they
+        // borrow the copy of the states around them so the UI does not flicker through
+        // extra labels in a few hundred milliseconds.
+        case .arming, .starting: return "继续按住"
+        case .recording, .stopping: return "正在录音"
         case .ready: return "已录好"
         case .playing: return "正在播放"
         case .error: return "无法录音"
@@ -34,10 +35,8 @@ enum PracticeState: CaseIterable {
     var buttonTitle: String {
         switch self {
         case .idle: return "按住说话"
-        case .arming: return "继续按住"
-        case .starting: return "正在打开"
-        case .recording: return "松开完成"
-        case .stopping: return "正在保存"
+        case .arming, .starting: return "继续按住"
+        case .recording, .stopping: return "松开完成"
         case .ready: return "轻点播放\n按住录音"
         case .playing: return "轻点停止"
         case .error: return "按住重试"
@@ -47,10 +46,8 @@ enum PracticeState: CaseIterable {
     var accessibilityLabel: String {
         switch self {
         case .idle: return "按住说话录音，松开完成，录好后轻点播放"
-        case .arming: return "继续按住开始录音"
-        case .starting: return "正在打开麦克风"
-        case .recording: return "松开按钮完成录音"
-        case .stopping: return "正在保存录音"
+        case .arming, .starting: return "继续按住开始录音"
+        case .recording, .stopping: return "松开按钮完成录音"
         case .ready: return "按住重新录音，轻点播放已有录音"
         case .playing: return "正在播放录音，轻点按钮停止"
         case .error: return "按住重试录音"
@@ -60,10 +57,8 @@ enum PracticeState: CaseIterable {
     /// Contextual hint shown under the stage. `nil` means "use the idle/ready default or a pending notice".
     var hint: String? {
         switch self {
-        case .arming: return PracticeState.armingHint
-        case .starting: return "正在连接麦克风…"
-        case .recording: return "松开按钮，完成这段录音。"
-        case .stopping: return "正在保存录音…"
+        case .arming, .starting: return PracticeState.armingHint
+        case .recording, .stopping: return "松开按钮，完成这段录音。"
         case .playing: return "正在播放你的录音，轻点按钮停止。"
         case .idle, .ready, .error: return nil
         }
@@ -98,10 +93,10 @@ enum PracticeState: CaseIterable {
 
     var stageBorderColor: UIColor {
         switch self {
-        case .recording: return Design.Palette.coral.withAlphaComponent(0.38)
+        case .recording, .stopping: return Design.Palette.coral.withAlphaComponent(0.38)
         case .ready, .playing: return Design.Palette.lime.withAlphaComponent(0.28)
         case .error: return Design.Palette.coral.withAlphaComponent(0.32)
-        case .idle, .arming, .starting, .stopping: return Design.Palette.line
+        case .idle, .arming, .starting: return Design.Palette.line
         }
     }
 
@@ -117,9 +112,9 @@ enum PracticeState: CaseIterable {
         switch self {
         case .idle: return 0.55
         case .arming: return 0.85
-        case .starting: return 0.5
+        case .starting: return 0.85
         case .recording: return 1
-        case .stopping: return 0.65
+        case .stopping: return 1
         case .ready, .playing: return 1
         case .error: return 0.45
         }
@@ -130,9 +125,9 @@ enum PracticeState: CaseIterable {
 
     var buttonColor: UIColor {
         switch self {
-        case .recording: return Design.Palette.coral
+        case .recording, .stopping: return Design.Palette.coral
         case .playing: return Design.Palette.paper
-        case .starting, .stopping: return Design.Palette.limeStrong
+        case .starting: return Design.Palette.lime
         case .idle, .arming, .ready, .error: return Design.Palette.lime
         }
     }

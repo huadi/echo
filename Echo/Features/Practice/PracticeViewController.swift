@@ -319,7 +319,7 @@ final class PracticeViewController: UIViewController {
         if state == .playing, CACurrentMediaTime() < repeatFeedbackUntil, let repeatHint {
             return repeatHint
         }
-        if state == .arming {
+        if state == .arming || state == .starting {
             return hasRecording ? PracticeState.armingHintWithRecording : PracticeState.armingHint
         }
         return state.hint ?? ""
@@ -596,12 +596,14 @@ final class PracticeViewController: UIViewController {
 
         player.reset()
         stageView.resetPlayback(total: recordedDuration)
-        setState(.ready)
         Haptics.recordingReady()
 
-        // Hear it back right away: the fresh clip plays once on its own.
+        // Hear it back right away: the fresh clip plays once on its own, going straight
+        // to "playing" rather than flashing "已录好" for a frame in between.
         if UIApplication.shared.applicationState == .active {
             playRecording(userInitiated: false)
+        } else {
+            setState(.ready)
         }
     }
 
@@ -771,6 +773,9 @@ final class PracticeViewController: UIViewController {
             return
         }
 
+        // The clip's envelope is what the wave shows while playing (reached directly from
+        // "stopping" after auto-play, so it may not have been applied yet).
+        restoreWave()
         stageView.waveform.setPlayhead(0)
         setState(.playing)
         do {
