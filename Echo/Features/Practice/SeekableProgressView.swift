@@ -3,11 +3,18 @@ import UIKit
 /// The playback progress bar: the design's 8pt pill track with a lime fill, made scrubbable.
 ///
 /// At rest it looks exactly like the prototype. Touching it reveals a lime knob at the
-/// playhead that follows the finger; releasing leaves the clip at that position. Voice Over
-/// exposes it as an adjustable element (swipe up / down to skip forwards / backwards).
+/// playhead that follows the finger; releasing leaves the clip at that position. Once an
+/// A→B range exists, starting a drag on one of its markers moves that marker instead.
+/// Voice Over exposes it as an adjustable element (swipe up / down to skip forwards / backwards).
 final class SeekableProgressView: UIControl {
     /// Fires with a 0…1 position while dragging and once per accessibility step.
     var onSeek: ((Double) -> Void)?
+
+    /// Fires with the new 0…1 bounds while a repeat marker is dragged.
+    var onRepeatRangeChange: ((Double, Double) -> Void)?
+
+    /// How far from a marker (in points) a touch still counts as grabbing it.
+    static let markerGrabDistance: CGFloat = 16
 
     /// How far one Voice Over increment moves, as a fraction of the clip. Set by the owner.
     var accessibilityStep: Double = 0.1
@@ -32,6 +39,15 @@ final class SeekableProgressView: UIControl {
     private(set) var isScrubbing = false
     private var repeatStart: Double?
     private var repeatEnd: Double?
+
+    private enum DragTarget {
+        case playhead
+        case repeatStart
+        case repeatEnd
+    }
+    private var dragTarget: DragTarget = .playhead
+    /// Keeps the two markers a visible sliver apart so a drag never collapses the range.
+    private static let minimumMarkerGap: Double = 0.01
 
     init() {
         super.init(frame: .zero)
@@ -136,18 +152,28 @@ final class SeekableProgressView: UIControl {
 
     override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
         isScrubbing = true
-        setKnobVisible(true)
-        seek(to: touch)
+        dragTarget = dragTarget(for: touch)
+        switch dragTarget {
+        case .playhead:
+            setKnobVisible(true)
+            seek(to: touch)
+        case .repeatStart, .repeatEnd:
+            setMarkerHighlight(dragTarget)
+            dragMarker(to: touch)
+        }
         return true
     }
 
     override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
-        seek(to: touch)
+        switch dragTarget {
+        case .playhead: seek(to: touch)
+        case .repeatStart, .repeatEnd: dragMarker(to: touch)
+        }
         return true
     }
 
     override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
-        if let touch { seek(to: touch) }
+        if let touch { _ = continueTracking(touch, with: event) }
         finishScrubbing()
     }
 
@@ -158,6 +184,24 @@ final class SeekableProgressView: UIControl {
     private func finishScrubbing() {
         isScrubbing = false
         setKnobVisible(false)
+        setMarkerHighlight(nil)
+    }
+
+    /// A touch on a marker grabs it; otherwise the drag scrubs the playhead.
+    private func dragTarget(for touch: UITouch) -> DragTarget {
+        let x = touch.location(in: track).x
+        let width = bounds.width
+        guard width > 0 else { return .playhead }
+        func distance(_ ratio: Double?) -> CGFloat {
+            guard let ratio else { return .greatestFiniteMagnitude }
+            return abs(CGFloat(ratio) * width - x)
+        }
+        let toStart = distance(repeatStart)
+        let toEnd = distance(repeatEnd)
+        let reach = Self.markerGrabDistance
+        if toStart <= reach, toStart <= toEnd { return .repeatStart }
+        if toEnd <= reach { return .repeatEnd }
+        return .playhead
     }
 
     private func seek(to touch: UITouch) {
@@ -168,6 +212,34 @@ final class SeekableProgressView: UIControl {
         progress = ratio
         applyProgress()
         onSeek?(ratio)
+    }
+
+    /// Moves the grabbed marker, never past the other one.
+    private func dragMarker(to touch: UITouch) {
+        let x = touch.location(in: track).x
+        let width = bounds.width
+        guard width > 0, let start = repeatStart, let end = repeatEnd else { return }
+        let ratio = min(1, max(0, Double(x / width)))
+        switch dragTarget {
+        case .repeatStart:
+            repeatStart = min(ratio, end - Self.minimumMarkerGap)
+        case .repeatEnd:
+            repeatEnd = max(ratio, start + Self.minimumMarkerGap)
+        case .playhead:
+            return
+        }
+        applyRepeatRange()
+        if let start = repeatStart, let end = repeatEnd {
+            onRepeatRangeChange?(start, end)
+        }
+    }
+
+    private func setMarkerHighlight(_ target: DragTarget?) {
+        let highlight = { (marker: UIView, on: Bool) in
+            marker.backgroundColor = on ? Design.Palette.lime : Design.Palette.paperStrong
+        }
+        highlight(repeatMarkerStart, target == .repeatStart)
+        highlight(repeatMarkerEnd, target == .repeatEnd)
     }
 
     // MARK: Accessibility

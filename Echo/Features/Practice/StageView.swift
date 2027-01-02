@@ -144,6 +144,12 @@ final class StageView: UIView {
 
     var isScrubbing: Bool { progressBar.isScrubbing }
 
+    /// A or B dragged on the bar.
+    var onRepeatRangeChange: ((Double, Double) -> Void)? {
+        get { progressBar.onRepeatRangeChange }
+        set { progressBar.onRepeatRangeChange = newValue }
+    }
+
     /// Applies everything derived from the state. Called on every state change.
     func configure(_ model: Model) {
         statusLabel.style(model.statusText, font: Typography.status, color: Design.Palette.paperDim, kernInEm: 0.02)

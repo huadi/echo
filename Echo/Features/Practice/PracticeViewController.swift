@@ -72,6 +72,9 @@ final class PracticeViewController: UIViewController {
         stageView.onSeek = { [weak self] ratio in
             self?.seek(toRatio: ratio)
         }
+        stageView.onRepeatRangeChange = { [weak self] start, end in
+            self?.repeatRangeDragged(startRatio: start, endRatio: end)
+        }
         repeatButton.addTarget(self, action: #selector(repeatButtonTapped), for: .touchUpInside)
         // Holding the button clears the range (the recognizer cancels the tap for us).
         let clearPress = UILongPressGestureRecognizer(target: self, action: #selector(repeatButtonLongPressed(_:)))
@@ -744,6 +747,21 @@ final class PracticeViewController: UIViewController {
         } else {
             playRecording()
         }
+    }
+
+    /// A or B dragged on the bar: move the bound, keep the loop (if running) on the new range.
+    private func repeatRangeDragged(startRatio: Double, endRatio: Double) {
+        guard hasRecording else { return }
+        let total = recordedDuration
+        repeatStart = startRatio * total
+        repeatEnd = endRatio * total
+        notice = ""
+        if !isRepeating {
+            repeatHint = "复读区间已更新：A \(DurationFormat.short(from: repeatStart ?? 0)) → B \(DurationFormat.short(from: repeatEnd ?? 0))。点 A→B 开始复读。"
+        }
+        // Live feedback only; a full re-render per drag event would be wasteful.
+        stageView.setRepeatRange(start: repeatStart, end: repeatEnd, total: total, active: isRepeating)
+        hintLabel.style(currentHint, font: Typography.hint, color: state.hintColor)
     }
 
     private func clearRepeatRange() {

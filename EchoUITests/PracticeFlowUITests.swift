@@ -82,6 +82,13 @@ final class PracticeFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["已录好"].waitForExistence(timeout: 3), "tapping the button again stops the loop")
         XCTAssertTrue(hintStarting(with: "已停止复读").waitForExistence(timeout: 2))
 
+        // Once set, the markers themselves can be dragged to a new position.
+        let rangeBefore = hintStarting(with: "A 00:").label
+        let markerB = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
+        let furtherRight = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        markerB.press(forDuration: 0.05, thenDragTo: furtherRight)
+        XCTAssertNotEqual(hintStarting(with: "A 00:").label, rangeBefore, "dragging a marker moves the repeat point")
+
         // Holding the button down clears the range.
         repeatButton.press(forDuration: 1)
         XCTAssertEqual(repeatButton.label, "在当前位置标记复读起点", "a long press clears the range")
