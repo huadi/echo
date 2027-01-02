@@ -745,7 +745,9 @@ final class PracticeViewController: UIViewController {
             repeatFeedbackUntil = 0
             render()
         } else {
-            playRecording()
+            // Paused (e.g. after the talk button stopped the loop): always restart from A,
+            // wherever the playhead was left.
+            playRecording(from: start)
         }
     }
 
@@ -773,7 +775,8 @@ final class PracticeViewController: UIViewController {
 
     // MARK: - Playback
 
-    private func playRecording(userInitiated: Bool = true) {
+    /// Plays the clip; `from` overrides the playhead position (used to start a loop at A).
+    private func playRecording(userInitiated: Bool = true, from startAt: TimeInterval? = nil) {
         guard hasRecording, let url = recordedURL else { return }
         errorMessage = ""
         errorStatus = ""
@@ -783,7 +786,9 @@ final class PracticeViewController: UIViewController {
         notice = ""
         stopPlayback(rewind: false)
 
-        if player.isAtEnd {
+        if let startAt {
+            player.currentTime = startAt
+        } else if player.isAtEnd {
             player.reset()
         }
         if !player.isLoaded, (try? player.load(url: url)) == nil {

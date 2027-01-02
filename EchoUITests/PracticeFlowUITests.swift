@@ -93,6 +93,26 @@ final class PracticeFlowUITests: XCTestCase {
         repeatButton.press(forDuration: 1)
         XCTAssertEqual(repeatButton.label, "在当前位置标记复读起点", "a long press clears the range")
 
+        // Stopping a loop with the talk button and restarting it with A→B begins at A,
+        // not at the start of the clip: A is placed at 60 % so the position tells them apart.
+        scrub(bar, to: 0.6)
+        repeatButton.tap()
+        scrub(bar, to: 0.9)
+        repeatButton.tap()
+        scrub(bar, to: 0.05)
+        button.tap()
+        XCTAssertTrue(app.staticTexts["正在播放"].waitForExistence(timeout: 3))
+        button.tap()
+        XCTAssertTrue(app.staticTexts["已录好"].waitForExistence(timeout: 3))
+        repeatButton.tap()
+        XCTAssertTrue(app.staticTexts["正在复读 A→B，轻点 A→B 或说话按钮停止。"].waitForExistence(timeout: 2))
+        let readout = (bar.value as? String ?? "").components(separatedBy: " / ")
+        let position = seconds(in: readout.first ?? "")
+        let clipLength = seconds(in: readout.last ?? "")
+        XCTAssertGreaterThanOrEqual(position, clipLength * 0.55, "the loop restarts from A (at 60 %), not from the beginning")
+        button.tap()
+        XCTAssertTrue(app.staticTexts["已录好"].waitForExistence(timeout: 3))
+
         // A→B also works while playing, and marking the end starts the loop right away.
         // A longer clip leaves room for the automation's latency while audio is rolling.
         button.press(forDuration: 6)
@@ -119,6 +139,12 @@ final class PracticeFlowUITests: XCTestCase {
         let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5))
         let target = bar.coordinate(withNormalizedOffset: CGVector(dx: fraction, dy: 0.5))
         start.press(forDuration: 0.05, thenDragTo: target)
+    }
+
+    /// Seconds in an `mm:ss.mmm` readout.
+    private func seconds(in readout: String) -> Double {
+        let parts = readout.split(separator: ":").compactMap { Double($0) }
+        return parts.count == 2 ? parts[0] * 60 + parts[1] : 0
     }
 
     private func hintStarting(with prefix: String) -> XCUIElement {
